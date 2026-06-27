@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 88" width="72" height="88">
+  <!-- grenadier, p2 red, top-down ~3/4 -->
+  <ellipse cx="36" cy="84" rx="15" ry="4" fill="#000" opacity="0.22"/>
+
+  <!-- musket -->
+  <g transform="translate(44,54) rotate(-28)">
+    <rect x="-2.2" y="-40" width="4.4" height="34" fill="#4a3020" rx="1"/>
+    <rect x="-1.6" y="-52" width="3.2" height="14" fill="#7a7a82" rx="0.6"/>
+    <rect x="-3" y="-38" width="6" height="5" fill="#5a5048" rx="0.8"/>
+  </g>
+
+  <!-- grenade pouch -->
+  <rect x="18" y="48" width="10" height="12" fill="#5a4030" stroke="#3a2818" stroke-width="1.2" rx="1"/>
+  <circle cx="21" cy="52" r="2.5" fill="#2a3038"/>
+  <circle cx="25" cy="56" r="2.5" fill="#2a3038"/>
+
+  <!-- boots -->
+  <ellipse cx="27" cy="76" rx="6" ry="8" fill="#2a2220"/>
+  <ellipse cx="45" cy="76" rx="6" ry="8" fill="#2a2220"/>
+  <ellipse cx="27" cy="74" rx="4" ry="5" fill="#3a3028"/>
+  <ellipse cx="45" cy="74" rx="4" ry="5" fill="#3a3028"/>
+
+  <!-- coat -->
+  <ellipse cx="36" cy="62" rx="17" ry="13" fill="#681e1e"/>
+  <ellipse cx="36" cy="58" rx="15" ry="10" fill="#a83434"/>
+  <path d="M22 58 Q36 66 50 58" fill="none" stroke="#501818" stroke-width="2"/>
+
+  <!-- belt -->
+  <rect x="20" y="56" width="32" height="4" fill="#c9a858" rx="1"/>
+
+  <!-- mitre / fur cap -->
+  <path d="M26 42 L36 18 L46 42 Z" fill="#a83434" stroke="#501818" stroke-width="1.5"/>
+  <path d="M28 40 L36 22 L44 40 Z" fill="#b83d3d"/>
+  <rect x="28" y="40" width="16" height="6" fill="#c9a858"/>
+  <circle cx="36" cy="46" r="7" fill="#d4a878"/>
+
+  <!-- brass front plate -->
+  <rect x="32" y="28" width="8" height="10" fill="#c9a858" rx="1"/>
+</svg>

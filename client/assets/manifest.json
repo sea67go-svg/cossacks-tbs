@@ -1,0 +1,27 @@
+{
+  "pack": "Kenney Medieval RTS",
+  "license": "CC0 1.0 (public domain)",
+  "source": "https://kenney.nl/assets/medieval-rts",
+  "mirror": "https://github.com/meehow/medievalRTS",
+  "terrain": {
+    "plain": "Tile/medievalTile_01.png",
+    "plainAlt": "Tile/medievalTile_13.png",
+    "water": "Tile/medievalTile_09.png",
+    "hill": "Tile/medievalTile_15.png",
+    "forest": "Environment/medievalEnvironment_05.png"
+  },
+  "buildings": {
+    "town_center": "Structure/medievalStructure_14.png",
+    "barracks": "Structure/medievalStructure_08.png",
+    "stable": "Structure/medievalStructure_05.png",
+    "artillery_yard": "Structure/medievalStructure_10.png",
+    "farm": "Structure/medievalStructure_03.png"
+  },
+  "units": {
+    "peasant": { "p1": "Unit/medievalUnit_01.png", "p2": "Unit/medievalUnit_13.png" },
+    "musketeer": { "p1": "Unit/medievalUnit_03.png", "p2": "Unit/medievalUnit_15.png" },
+    "pikeman": { "p1": "Unit/medievalUnit_04.png", "p2": "Unit/medievalUnit_16.png" },
+    "cossack": { "p1": "Unit/medievalUnit_06.png", "p2": "Unit/medievalUnit_18.png" },
+    "cannon": { "p1": "Unit/medievalUnit_10.png", "p2": "Unit/medievalUnit_22.png" }
+  }
+}

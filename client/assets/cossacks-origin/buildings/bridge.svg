@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88" width="88" height="88">
+  <!-- water beneath -->
+  <rect x="0" y="0" width="88" height="88" fill="#2d5f8a"/>
+  <ellipse cx="22" cy="44" rx="18" ry="10" fill="#3a6fa0" opacity="0.45"/>
+  <ellipse cx="66" cy="52" rx="16" ry="9" fill="#3a6fa0" opacity="0.35"/>
+
+  <!-- bank edges -->
+  <rect x="0" y="0" width="10" height="88" fill="#4a6b3a" opacity="0.7"/>
+  <rect x="78" y="0" width="10" height="88" fill="#4a6b3a" opacity="0.7"/>
+
+  <!-- support piles -->
+  <g fill="#5a4030" stroke="#3a2818" stroke-width="1.5">
+    <rect x="14" y="30" width="6" height="38" rx="1"/>
+    <rect x="40" y="28" width="6" height="42" rx="1"/>
+    <rect x="66" y="30" width="6" height="38" rx="1"/>
+  </g>
+
+  <!-- main planks -->
+  <rect x="8" y="36" width="72" height="18" fill="#8b6914" stroke="#5a4010" stroke-width="2" rx="2"/>
+  <rect x="10" y="38" width="68" height="14" fill="#a07828"/>
+
+  <!-- plank seams -->
+  <g stroke="#6b4f12" stroke-width="1.2" opacity="0.7">
+    <line x1="18" y1="38" x2="18" y2="52"/>
+    <line x1="28" y1="38" x2="28" y2="52"/>
+    <line x1="38" y1="38" x2="38" y2="52"/>
+    <line x1="48" y1="38" x2="48" y2="52"/>
+    <line x1="58" y1="38" x2="58" y2="52"/>
+    <line x1="68" y1="38" x2="68" y2="52"/>
+  </g>
+
+  <!-- rope rails -->
+  <g stroke="#c9a84c" stroke-width="2.5" stroke-linecap="round" fill="none">
+    <path d="M10 34 Q44 30 78 34"/>
+    <path d="M10 56 Q44 60 78 56"/>
+  </g>
+  <g fill="#8a7030">
+    <circle cx="10" cy="34" r="2.5"/>
+    <circle cx="78" cy="34" r="2.5"/>
+    <circle cx="10" cy="56" r="2.5"/>
+    <circle cx="78" cy="56" r="2.5"/>
+  </g>
+
+  <!-- wear / nail heads -->
+  <g fill="#5a4010" opacity="0.5">
+    <circle cx="24" cy="45" r="1.2"/>
+    <circle cx="44" cy="45" r="1.2"/>
+    <circle cx="64" cy="45" r="1.2"/>
+  </g>
+</svg>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 176" width="264" height="176">
+  <!-- courtyard ground -->
+  <rect x="8" y="8" width="248" height="160" rx="4" fill="#8b7355"/>
+  <rect x="16" y="16" width="232" height="144" fill="#a08b6a"/>
+
+  <!-- outer walls -->
+  <rect x="4" y="4" width="256" height="168" fill="none" stroke="#5c5044" stroke-width="10"/>
+  <rect x="4" y="4" width="256" height="168" fill="none" stroke="#7a6b5c" stroke-width="6"/>
+
+  <!-- corner towers -->
+  <rect x="6" y="6" width="36" height="36" fill="#6e6256" stroke="#4a4038" stroke-width="2"/>
+  <rect x="222" y="6" width="36" height="36" fill="#6e6256" stroke="#4a4038" stroke-width="2"/>
+  <rect x="6" y="134" width="36" height="36" fill="#6e6256" stroke="#4a4038" stroke-width="2"/>
+  <rect x="222" y="134" width="36" height="36" fill="#6e6256" stroke="#4a4038" stroke-width="2"/>
+  <polygon points="6,6 24,0 42,6 42,24 24,30 6,24" fill="#8b4a3a" stroke="#5c3028" stroke-width="1.5"/>
+  <polygon points="222,6 240,0 258,6 258,24 240,30 222,24" fill="#8b4a3a" stroke="#5c3028" stroke-width="1.5"/>
+  <polygon points="6,134 24,128 42,134 42,152 24,158 6,152" fill="#8b4a3a" stroke="#5c3028" stroke-width="1.5"/>
+  <polygon points="222,134 240,128 258,134 258,152 240,158 222,152" fill="#8b4a3a" stroke="#5c3028" stroke-width="1.5"/>
+
+  <!-- main hall (center) -->
+  <rect x="72" y="40" width="120" height="96" fill="#7a6e62" stroke="#4a4038" stroke-width="2"/>
+  <rect x="80" y="48" width="104" height="56" fill="#5a5048"/>
+  <!-- peaked roof -->
+  <polygon points="66,40 132,12 198,40" fill="#9c3d2e" stroke="#6b2a20" stroke-width="2"/>
+  <polygon points="72,40 132,18 192,40" fill="#b84a38"/>
+  <line x1="132" y1="12" x2="132" y2="40" stroke="#6b2a20" stroke-width="1.5"/>
+
+  <!-- gate (south wall) -->
+  <rect x="108" y="148" width="48" height="20" fill="#3a3028"/>
+  <path d="M108 168 Q132 152 156 168" fill="none" stroke="#4a4038" stroke-width="3"/>
+
+  <!-- courtyard well -->
+  <circle cx="48" cy="88" r="14" fill="#5a5048" stroke="#3a3028" stroke-width="2"/>
+  <circle cx="48" cy="88" r="8" fill="#4a6a7a"/>
+  <rect x="44" y="72" width="8" height="10" fill="#5a4030"/>
+
+  <!-- side wings -->
+  <rect x="48" y="52" width="24" height="64" fill="#6e6256" stroke="#4a4038" stroke-width="1.5"/>
+  <rect x="192" y="52" width="24" height="64" fill="#6e6256" stroke="#4a4038" stroke-width="1.5"/>
+  <polygon points="48,52 60,44 72,52" fill="#8b4a3a"/>
+  <polygon points="192,52 204,44 216,52" fill="#8b4a3a"/>
+
+  <!-- flag pole -->
+  <line x1="132" y1="12" x2="132" y2="0" stroke="#4a4038" stroke-width="2"/>
+  <polygon points="132,0 148,6 132,12" fill="#c9a227"/>
+</svg>

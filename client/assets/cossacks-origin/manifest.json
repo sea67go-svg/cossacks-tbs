@@ -1,0 +1,47 @@
+{
+  "useSprites": true,
+  "buildingSprites": true,
+  "terrain": {
+    "forestOverlay": "terrain/forest_overlay.png"
+  },
+  "buildings": {
+    "town_center": "buildings/town_center.svg",
+    "barracks": "buildings/barracks.svg",
+    "stable": "buildings/stable.svg",
+    "artillery_yard": "buildings/artillery_yard.svg",
+    "farm": "buildings/farm.svg",
+    "lumber_mill": "buildings/lumber_mill.svg",
+    "gold_mine": "buildings/gold_mine.svg",
+    "bridge": "buildings/bridge.svg"
+  },
+  "units": {
+    "musketeer": {
+      "p1": "units/p1/musketeer.svg",
+      "p2": "units/p2/musketeer.svg"
+    },
+    "pikeman": {
+      "p1": "units/p1/pikeman.svg",
+      "p2": "units/p2/pikeman.svg"
+    },
+    "cossack": {
+      "p1": "units/p1/cossack.svg",
+      "p2": "units/p2/cossack.svg"
+    },
+    "cannon": {
+      "p1": "units/p1/cannon.svg",
+      "p2": "units/p2/cannon.svg"
+    },
+    "peasant": {
+      "p1": "units/p1/peasant.svg",
+      "p2": "units/p2/peasant.svg"
+    },
+    "dragoon": {
+      "p1": "units/p1/dragoon.svg",
+      "p2": "units/p2/dragoon.svg"
+    },
+    "grenadier": {
+      "p1": "units/p1/grenadier.svg",
+      "p2": "units/p2/grenadier.svg"
+    }
+  }
+}

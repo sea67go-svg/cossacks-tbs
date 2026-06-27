@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 176" width="176" height="176">
+  <!-- paddock ground -->
+  <rect x="8" y="8" width="160" height="160" fill="#7a9a5a"/>
+  <rect x="8" y="8" width="160" height="160" fill="#8aaa6a" opacity="0.4"/>
+
+  <!-- fence -->
+  <rect x="4" y="4" width="168" height="168" fill="none" stroke="#5a4030" stroke-width="6"/>
+  <line x1="4" y1="88" x2="172" y2="88" stroke="#5a4030" stroke-width="3" stroke-dasharray="8 6"/>
+
+  <!-- main stable building (north) -->
+  <rect x="20" y="16" width="136" height="48" fill="#6b5038" stroke="#4a3828" stroke-width="2"/>
+  <polygon points="20,16 88,4 156,16" fill="#8a6a40" stroke="#5a4828" stroke-width="1.5"/>
+
+  <!-- stall dividers -->
+  <line x1="52" y1="16" x2="52" y2="64" stroke="#4a3828" stroke-width="2"/>
+  <line x1="88" y1="16" x2="88" y2="64" stroke="#4a3828" stroke-width="2"/>
+  <line x1="124" y1="16" x2="124" y2="64" stroke="#4a3828" stroke-width="2"/>
+
+  <!-- stall doors -->
+  <rect x="28" y="40" width="18" height="16" fill="#3a2820" rx="1"/>
+  <rect x="64" y="40" width="18" height="16" fill="#3a2820" rx="1"/>
+  <rect x="100" y="40" width="18" height="16" fill="#3a2820" rx="1"/>
+  <rect x="136" y="40" width="12" height="16" fill="#3a2820" rx="1"/>
+
+  <!-- hay stacks (south paddock) -->
+  <ellipse cx="44" cy="120" rx="22" ry="16" fill="#c9a84a" stroke="#9a7830" stroke-width="1.5"/>
+  <ellipse cx="44" cy="112" rx="18" ry="12" fill="#d4b85a"/>
+  <ellipse cx="132" cy="128" rx="20" ry="14" fill="#c9a84a" stroke="#9a7830" stroke-width="1.5"/>
+  <ellipse cx="132" cy="120" rx="16" ry="10" fill="#d4b85a"/>
+
+  <!-- water trough -->
+  <rect x="76" y="108" width="24" height="10" fill="#5a6a7a" stroke="#3a4858" stroke-width="1.5" rx="2"/>
+
+  <!-- horse silhouettes (top-down) -->
+  <ellipse cx="64" cy="148" rx="14" ry="8" fill="#4a3828"/>
+  <ellipse cx="64" cy="142" rx="6" ry="5" fill="#5a4838"/>
+  <ellipse cx="112" cy="152" rx="14" ry="8" fill="#6a5848"/>
+  <ellipse cx="112" cy="146" rx="6" ry="5" fill="#7a6858"/>
+
+  <!-- cart -->
+  <rect x="148" y="100" width="16" height="10" fill="#5a4030" stroke="#3a2820" stroke-width="1"/>
+  <circle cx="152" cy="114" r="4" fill="#3a3028"/>
+  <circle cx="160" cy="114" r="4" fill="#3a3028"/>
+</svg>

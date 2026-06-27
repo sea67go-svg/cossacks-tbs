@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 88" width="72" height="88">
+  <!-- 17th c. cossack cavalry, p2 red, top-down ~3/4 view -->
+  <ellipse cx="36" cy="84" rx="18" ry="4.5" fill="#000" opacity="0.22"/>
+
+  <!-- horse body -->
+  <ellipse cx="36" cy="66" rx="22" ry="14" fill="#6a5038"/>
+  <ellipse cx="36" cy="62" rx="20" ry="11" fill="#8a6848"/>
+  <ellipse cx="22" cy="68" rx="7" ry="5" fill="#5a4030"/>
+  <ellipse cx="50" cy="68" rx="7" ry="5" fill="#5a4030"/>
+  <ellipse cx="18" cy="72" rx="4" ry="6" fill="#3a2820"/>
+  <ellipse cx="54" cy="72" rx="4" ry="6" fill="#3a2820"/>
+
+  <!-- saddle & rider legs -->
+  <ellipse cx="36" cy="58" rx="12" ry="7" fill="#681e1e"/>
+  <ellipse cx="30" cy="54" rx="5" ry="7" fill="#2a2220"/>
+  <ellipse cx="42" cy="54" rx="5" ry="7" fill="#2a2220"/>
+
+  <!-- cherkeska coat -->
+  <ellipse cx="36" cy="46" rx="14" ry="11" fill="#a83434"/>
+  <ellipse cx="36" cy="42" rx="12" ry="8" fill="#b83d3d"/>
+  <path d="M24 44 Q36 50 48 44" fill="none" stroke="#501818" stroke-width="2"/>
+
+  <!-- cartridge bandolier -->
+  <path d="M28 44 L38 30" stroke="#6a5030" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="38" cy="29" r="2" fill="#8a6838"/>
+
+  <!-- saber -->
+  <g transform="translate(48,50) rotate(35)">
+    <rect x="-1.2" y="-28" width="2.4" height="22" fill="#c9a858" rx="0.5"/>
+    <path d="M-3 2 L3 2 L1.5 8 L-1.5 8 Z" fill="#5a4030"/>
+    <rect x="-0.8" y="-32" width="1.6" height="6" fill="#9a9aa8"/>
+  </g>
+
+  <!-- papakha / fur hat -->
+  <circle cx="36" cy="32" r="9" fill="#2a2018"/>
+  <ellipse cx="36" cy="28" rx="10" ry="6" fill="#3a2820"/>
+  <ellipse cx="36" cy="26" rx="7" ry="4" fill="#4a3830"/>
+  <circle cx="36" cy="34" r="6" fill="#d4a878"/>
+
+  <!-- mustache hint -->
+  <path d="M32 36 Q36 38 40 36" fill="none" stroke="#5a4030" stroke-width="1.2"/>
+</svg>

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 88" width="72" height="88">
+  <!-- 17th c. pikeman, p2 red, top-down ~3/4 view, feet at bottom -->
+  <ellipse cx="36" cy="84" rx="15" ry="4" fill="#000" opacity="0.22"/>
+
+  <!-- pike shaft -->
+  <line x1="36" y1="78" x2="36" y2="6" stroke="#5a4030" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="36" y1="78" x2="36" y2="6" stroke="#7a6048" stroke-width="1.4" stroke-linecap="round" opacity="0.55"/>
+  <!-- spearhead -->
+  <polygon points="36,4 30,16 42,16" fill="#9a9aa8" stroke="#5a5a62" stroke-width="1"/>
+  <polygon points="36,6 33,14 39,14" fill="#c8c8d0"/>
+  <!-- butt spike -->
+  <polygon points="36,80 33,74 39,74" fill="#6a6a70"/>
+
+  <!-- boots -->
+  <ellipse cx="27" cy="76" rx="6" ry="8" fill="#2a2220"/>
+  <ellipse cx="45" cy="76" rx="6" ry="8" fill="#2a2220"/>
+  <ellipse cx="27" cy="74" rx="4" ry="5" fill="#3a3028"/>
+  <ellipse cx="45" cy="74" rx="4" ry="5" fill="#3a3028"/>
+
+  <!-- tassets / skirt -->
+  <path d="M22 68 Q36 74 50 68 L48 58 Q36 62 24 58 Z" fill="#681e1e"/>
+
+  <!-- doublet -->
+  <ellipse cx="36" cy="60" rx="16" ry="12" fill="#a83434"/>
+  <ellipse cx="36" cy="56" rx="14" ry="9" fill="#b83d3d"/>
+
+  <!-- breastplate -->
+  <ellipse cx="36" cy="54" rx="11" ry="8" fill="#8a9098" opacity="0.85"/>
+  <ellipse cx="36" cy="52" rx="8" ry="5" fill="#a8acb4" opacity="0.5"/>
+  <line x1="36" y1="48" x2="36" y2="60" stroke="#6a7078" stroke-width="1.2"/>
+
+  <!-- belt -->
+  <rect x="22" y="58" width="28" height="3.5" fill="#c9a858" rx="1"/>
+
+  <!-- pot helmet -->
+  <circle cx="36" cy="38" r="11" fill="#7a8088"/>
+  <ellipse cx="36" cy="36" rx="9" ry="7" fill="#9a9ea8"/>
+  <rect x="30" y="38" width="12" height="3" fill="#4a4e54" rx="1"/>
+  <ellipse cx="36" cy="32" rx="6" ry="4" fill="#b0b4bc" opacity="0.4"/>
+
+  <!-- cheek guards -->
+  <ellipse cx="26" cy="40" rx="3" ry="5" fill="#6a7078"/>
+  <ellipse cx="46" cy="40" rx="3" ry="5" fill="#6a7078"/>
+</svg>

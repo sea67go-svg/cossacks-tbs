@@ -1,0 +1,23 @@
+{
+  "useSprites": false,
+  "buildingSprites": true,
+  "_comment": "Поставьте useSprites: true когда все PNG из «Казаков» на месте (см. docs/PERSONAL_ASSETS.md). buildingSprites — top-down SVG в buildings/*.svg (не изометрия GP).",
+  "terrain": {
+    "forestOverlay": "terrain/forest_overlay.png"
+  },
+  "buildings": {
+    "town_center": "buildings/town_center.svg",
+    "barracks": "buildings/barracks.svg",
+    "stable": "buildings/stable.svg",
+    "artillery_yard": "buildings/artillery_yard.svg",
+    "farm": "buildings/farm.svg",
+    "lumber_mill": "buildings/lumber_mill.svg"
+  },
+  "units": {
+    "musketeer": { "p1": "units/p1/musketeer.svg", "p2": "units/p2/musketeer.svg" },
+    "pikeman": { "p1": "units/p1/pikeman.svg", "p2": "units/p2/pikeman.svg" },
+    "cossack": { "p1": "units/p1/cossack.png", "p2": "units/p2/cossack.png" },
+    "cannon": { "p1": "units/p1/cannon.png", "p2": "units/p2/cannon.png" },
+    "peasant": { "p1": "units/p1/peasant.png", "p2": "units/p2/peasant.png" }
+  }
+}

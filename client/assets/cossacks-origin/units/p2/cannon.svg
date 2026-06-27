@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 88" width="72" height="88">
+  <!-- field cannon, p2 red team trim, top-down ~3/4 -->
+  <ellipse cx="36" cy="84" rx="20" ry="4.5" fill="#000" opacity="0.22"/>
+
+  <!-- carriage wheels -->
+  <circle cx="18" cy="72" r="10" fill="#3a2820" stroke="#2a1810" stroke-width="2"/>
+  <circle cx="54" cy="72" r="10" fill="#3a2820" stroke="#2a1810" stroke-width="2"/>
+  <circle cx="18" cy="72" r="4" fill="#5a5048"/>
+  <circle cx="54" cy="72" r="4" fill="#5a5048"/>
+
+  <!-- axle & trail -->
+  <rect x="14" y="64" width="44" height="6" fill="#4a3828" rx="2"/>
+  <rect x="30" y="68" width="12" height="14" fill="#5a4030" rx="1"/>
+
+  <!-- barrel -->
+  <g transform="translate(36,52) rotate(-8)">
+    <rect x="-28" y="-8" width="52" height="16" fill="#5a6068" rx="4"/>
+    <rect x="-30" y="-6" width="8" height="12" fill="#3a4048" rx="2"/>
+    <ellipse cx="22" cy="0" rx="6" ry="7" fill="#4a5058"/>
+    <circle cx="-26" cy="0" r="5" fill="#2a3038"/>
+    <rect x="-8" y="-10" width="16" height="20" fill="#6a7078" rx="3" opacity="0.5"/>
+  </g>
+
+  <!-- team flag / cover -->
+  <rect x="8" y="44" width="10" height="14" fill="#a83434" stroke="#501818" stroke-width="1.2" rx="1"/>
+  <line x1="8" y1="44" x2="8" y2="62" stroke="#5a4030" stroke-width="2"/>
+
+  <!-- ammunition chest -->
+  <rect x="52" y="50" width="14" height="10" fill="#5a4030" stroke="#3a2818" stroke-width="1.5" rx="1"/>
+  <circle cx="56" cy="54" r="2" fill="#a83434"/>
+  <circle cx="62" cy="56" r="2" fill="#a83434"/>
+</svg>

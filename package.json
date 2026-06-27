@@ -1,0 +1,21 @@
+{
+  "name": "cossacks-tbs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "2D turn-based 1v1 web strategy inspired by Cossacks",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch --watch-path=./server --watch-path=./shared --watch-path=./client server/index.js",
+    "assets:organize": "node scripts/organize-cossacks-assets.mjs",
+    "assets:extract": "node scripts/extract-from-game.mjs",
+    "assets:extract:gp": "node scripts/extract-from-game.mjs --gp-only",
+    "assets:extract:png": "node scripts/extract-from-game.mjs --gp-only",
+    "assets:setup": "node scripts/setup-game-sprites.mjs",
+    "test": "node scripts/verify-sprites.mjs && node scripts/test-assign-worker.mjs && node scripts/test-worker-buildings.mjs && node scripts/test-game-core.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

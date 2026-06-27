@@ -1,0 +1,16 @@
+node_modules/
+.cursor/
+_run.log
+
+# Распакованные файлы из «Казаков» — не коммитить
+client/assets/cossacks-origin/extracted/
+
+# Личные PNG/TGA из оригинальной игры (используйте SVG из репозитория)
+client/assets/cossacks-origin/**/*.png
+client/assets/cossacks-origin/**/*.tga
+!client/assets/cossacks-origin/terrain/
+
+# Клонированные инструменты и результаты сборки
+tools/Gpak-tools/
+tools/gp2png/bin/
+tools/gp2png/obj/
