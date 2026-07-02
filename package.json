@@ -6,15 +6,19 @@
   "type": "module",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch --watch-path=./server --watch-path=./shared --watch-path=./client server/index.js",
+    "dev": "node --watch --watch-path=./server --watch-path=./shared server/index.js",
     "assets:organize": "node scripts/organize-cossacks-assets.mjs",
     "assets:extract": "node scripts/extract-from-game.mjs",
     "assets:extract:gp": "node scripts/extract-from-game.mjs --gp-only",
     "assets:extract:png": "node scripts/extract-from-game.mjs --gp-only",
     "assets:setup": "node scripts/setup-game-sprites.mjs",
-    "test": "node scripts/verify-sprites.mjs && node scripts/test-assign-worker.mjs && node scripts/test-worker-buildings.mjs && node scripts/test-game-core.mjs"
+    "assets:generate": "node scripts/generate-sprites-gemini.mjs",
+    "assets:generate:list": "node scripts/generate-sprites-gemini.mjs --list",
+    "sprite-prompts:viewer": "node scripts/build-sprite-prompts-viewer.mjs",
+    "test": "node scripts/verify-sprites.mjs && node scripts/test-assign-worker.mjs && node scripts/test-worker-buildings.mjs && node scripts/test-game-core.mjs && node scripts/test-game-settings.mjs && node scripts/test-roads.mjs && node scripts/test-balance.mjs && node scripts/test-replay.mjs && node scripts/test-upgrades.mjs && node scripts/test-nations.mjs && node scripts/test-march-squads.mjs && node scripts/test-battle-scenario.mjs"
   },
   "dependencies": {
+    "@google/genai": "^1.52.0",
     "express": "^4.21.2",
     "ws": "^8.18.0"
   }

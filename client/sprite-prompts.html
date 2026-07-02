@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Промпты спрайтов — Cossacks TBS</title>
+  <style>
+    :root {
+      --bg: #1a1410;
+      --panel: #2a2118;
+      --border: #5c4a32;
+      --text: #f0e6d2;
+      --muted: #b8a88e;
+      --accent: #c9a227;
+      --p1: #4a7ab8;
+      --p2: #b84a4a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, Segoe UI, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+    h1 { margin: 0 0 0.35rem; font-size: 1.5rem; color: var(--accent); }
+    .lead { color: var(--muted); margin: 0 0 1rem; }
+    .note {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1.25rem;
+      font-size: 0.92rem;
+    }
+    .note code { color: var(--accent); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .toolbar button, .copy-btn {
+      cursor: pointer;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 0.35rem 0.65rem;
+      font-size: 0.85rem;
+    }
+    .toolbar button:hover, .copy-btn:hover { border-color: var(--accent); }
+    .toolbar button.active { background: #3d3224; border-color: var(--accent); }
+    .count { color: var(--muted); font-size: 0.85rem; margin-left: auto; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .card.hidden { display: none; }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      align-items: center;
+      margin-bottom: 0.6rem;
+    }
+    .num { font-weight: 700; color: var(--accent); min-width: 2rem; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .badge.team-p1 { border-color: var(--p1); color: #9ec4f0; }
+    .badge.team-p2 { border-color: var(--p2); color: #f0a0a0; }
+    .badge.ref { border-color: var(--accent); color: var(--accent); }
+    .badge.exp { border-color: #9a7ab8; color: #d4b8f0; }
+    .badge.base { color: var(--muted); }
+    .card.experimental { border-color: #6a5080; }
+    .slice-meta {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+      margin: 0 0 0.65rem;
+      padding: 0.55rem 0.65rem;
+      font-size: 0.82rem;
+      background: #241a2e;
+      border-radius: 6px;
+      border: 1px solid #4a3860;
+    }
+    .slice-meta div { display: flex; gap: 0.4rem; }
+    .slice-meta dt { color: var(--muted); margin: 0; min-width: 4.5rem; }
+    .slice-meta dd { margin: 0; word-break: break-all; }
+    .copy-btn { margin-left: auto; }
+    .copy-btn.copied { border-color: #5a9a5a; color: #9fd49f; }
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.35rem 1rem;
+      margin: 0 0 0.65rem;
+      font-size: 0.82rem;
+    }
+    .meta div { display: flex; gap: 0.4rem; }
+    .meta dt { color: var(--muted); margin: 0; }
+    .meta dd { margin: 0; word-break: break-all; }
+    .meta code { font-size: 0.78rem; }
+    .prompt {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 0.88rem;
+      padding: 0.65rem 0.75rem;
+      background: #1f1812;
+      border-radius: 6px;
+      border: 1px solid #3a2e1f;
+    }
+    .extra-prompt {
+      margin: 0 0 0.5rem;
+      font-size: 0.82rem;
+      padding: 0.5rem 0.65rem;
+      background: #1a2418;
+      border-radius: 6px;
+      border: 1px solid #2e4a2e;
+      color: var(--muted);
+    }
+    .extra-prompt strong { color: var(--text); }
+    footer { margin-top: 1.5rem; color: var(--muted); font-size: 0.8rem; }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Промпты генерации спрайтов</h1>
+    <p class="lead">Пикинёр · 20 кадров (p1 + p2) + 4 эксперимент. Источник: <code>scripts/sprite-prompts/pikeman.mjs</code></p>
+
+    <div class="note">
+      <strong>Ручная генерация в AI Studio:</strong> прикрепите эталон
+      <code>client/assets/cossacks-origin/generated/reference/pikeman_idle_p1.png</code> (для кадров с меткой «+ эталон idle»).
+      Префикс уже встроен в промпт: «Same character as the reference image… Only change pose.»
+      Сохраняйте PNG в <code>client/assets/cossacks-origin/generated/</code> по пути из колонки «Файл».
+    </div>
+
+    <div class="note">
+      <strong>Sprite sheet (эксперимент):</strong> walk — 256×64 (4×64); full — 640×64 (10×64, idle+walk+attack+defend).
+      Нарезка: шаг 64 px по X в порядке имён из блока «Нарезка →».
+      Рендерер пока не читает лист целиком — нужны отдельные файлы.
+    </div>
+
+    <div class="toolbar">
+      <button type="button" class="filter active" data-filter="all">Все</button>
+      <button type="button" class="filter" data-filter="p1">p1 (синие)</button>
+      <button type="button" class="filter" data-filter="p2">p2 (красные)</button>
+      <button type="button" id="copyAll">Копировать все видимые</button>
+      <span class="count" id="count"></span>
+    </div>
+
+    <div id="list">
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#1</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge base">базовый кадр</span>
+        <button type="button" class="copy-btn" data-copy="Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Idle standing pose, both hands holding pike vertically, feet shoulder-width apart. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_idle_01_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_idle_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>1 / 10</dd></div>
+      </dl>
+      <p class="prompt">Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Idle standing pose, both hands holding pike vertically, feet shoulder-width apart. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#2</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Idle breathing frame, pike slightly tilted forward, minimal movement. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_idle_02_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_idle_02.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>2 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Idle breathing frame, pike slightly tilted forward, minimal movement. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#3</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 1 of 4, left foot forward right foot back, slight body lean, pike angled diagonally at shoulder height. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_01_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>3 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 1 of 4, left foot forward right foot back, slight body lean, pike angled diagonally at shoulder height. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#4</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 2 of 4, passing position, feet close together under body, pike more vertical. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_02_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_02.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>4 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 2 of 4, passing position, feet close together under body, pike more vertical. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#5</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 3 of 4, right foot forward left foot back, mirror of walk frame 1, pike diagonal at shoulder. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_03_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_03.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>5 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 3 of 4, right foot forward left foot back, mirror of walk frame 1, pike diagonal at shoulder. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#6</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 4 of 4, passing position, feet together, pike near vertical, mirror of walk frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_04_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_04.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>6 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Walk cycle frame 4 of 4, passing position, feet together, pike near vertical, mirror of walk frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#7</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Attack frame 1 of 3, wind-up, pike pulled back over shoulder, torso twisted back, wide stance. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_attack_01_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_attack_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>7 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Attack frame 1 of 3, wind-up, pike pulled back over shoulder, torso twisted back, wide stance. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#8</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Attack frame 2 of 3, full thrust, pike extended horizontally to the right, front foot lunged forward, peak strike. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_attack_02_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_attack_02.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>8 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Attack frame 2 of 3, full thrust, pike extended horizontally to the right, front foot lunged forward, peak strike. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#9</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Attack frame 3 of 3, recovery, pike still forward but pulling back, torso straightening. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_attack_03_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_attack_03.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>9 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Attack frame 3 of 3, recovery, pike still forward but pulling back, torso straightening. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#10</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Defensive hold position, wide low stance knees bent, pike angled forward-down blocking path, braced guard. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_defend_01_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_defend_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>10 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Defensive hold position, wide low stance knees bent, pike angled forward-down blocking path, braced guard. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#11</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge base">базовый кадр</span>
+        <button type="button" class="copy-btn" data-copy="Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Idle standing pose, both hands holding pike vertically, feet shoulder-width apart. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_idle_01_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_idle_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>1 / 10</dd></div>
+      </dl>
+      <p class="prompt">Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Idle standing pose, both hands holding pike vertically, feet shoulder-width apart. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#12</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Idle breathing frame, pike slightly tilted forward, minimal movement. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_idle_02_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_idle_02.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>2 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Idle breathing frame, pike slightly tilted forward, minimal movement. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#13</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 1 of 4, left foot forward right foot back, slight body lean, pike angled diagonally at shoulder height. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_01_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>3 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 1 of 4, left foot forward right foot back, slight body lean, pike angled diagonally at shoulder height. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#14</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 2 of 4, passing position, feet close together under body, pike more vertical. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_02_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_02.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>4 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 2 of 4, passing position, feet close together under body, pike more vertical. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#15</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 3 of 4, right foot forward left foot back, mirror of walk frame 1, pike diagonal at shoulder. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_03_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_03.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>5 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 3 of 4, right foot forward left foot back, mirror of walk frame 1, pike diagonal at shoulder. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#16</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 4 of 4, passing position, feet together, pike near vertical, mirror of walk frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_04_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_04.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>6 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Walk cycle frame 4 of 4, passing position, feet together, pike near vertical, mirror of walk frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#17</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Attack frame 1 of 3, wind-up, pike pulled back over shoulder, torso twisted back, wide stance. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_attack_01_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_attack_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>7 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Attack frame 1 of 3, wind-up, pike pulled back over shoulder, torso twisted back, wide stance. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#18</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Attack frame 2 of 3, full thrust, pike extended horizontally to the right, front foot lunged forward, peak strike. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_attack_02_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_attack_02.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>8 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Attack frame 2 of 3, full thrust, pike extended horizontally to the right, front foot lunged forward, peak strike. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#19</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Attack frame 3 of 3, recovery, pike still forward but pulling back, torso straightening. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_attack_03_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_attack_03.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>9 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Attack frame 3 of 3, recovery, pike still forward but pulling back, torso straightening. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#20</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр</span>
+        
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Defensive hold position, wide low stance knees bent, pike angled forward-down blocking path, braced guard. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_defend_01_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_defend_01.png</code></dd></div>
+        <div><dt>Кадр в команде</dt><dd>10 / 10</dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Defensive hold position, wide low stance knees bent, pike angled forward-down blocking path, braced guard. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no multiple characters, no blur, no 3D render, no photorealistic photo, no modern soldier.</p>
+    </article>
+
+    <article class="card experimental" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#21</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр · walk sheet</span>
+        <span class="badge exp">эксперимент · sprite sheet</span>
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Horizontal walk-cycle sprite sheet, exactly 4 frames in one row left to right, each frame 64x64 pixels, total image 256x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera on every frame. Frame 1: left foot forward right foot back, slight lean, pike diagonal at shoulder. Frame 2: passing, feet under body, pike more vertical. Frame 3: right foot forward left foot back, mirror of frame 1. Frame 4: passing, mirror of frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier. Only the same single pikeman repeated four times in walk poses." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_sheet_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_sheet.png</code></dd></div>
+        
+      </dl>
+      <dl class="slice-meta">
+        <div><dt>Лист</dt><dd>4 кадра · horizontal · 256×64 px</dd></div>
+        <div><dt>Ячейка</dt><dd>64×64 px, без зазоров</dd></div>
+        <div><dt>Нарезка →</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_01.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_02.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_03.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_04.png</code></dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Horizontal walk-cycle sprite sheet, exactly 4 frames in one row left to right, each frame 64x64 pixels, total image 256x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera on every frame. Frame 1: left foot forward right foot back, slight lean, pike diagonal at shoulder. Frame 2: passing, feet under body, pike more vertical. Frame 3: right foot forward left foot back, mirror of frame 1. Frame 4: passing, mirror of frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier. Only the same single pikeman repeated four times in walk poses.</p>
+    </article>
+
+    <article class="card experimental" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#22</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр · walk sheet</span>
+        <span class="badge exp">эксперимент · sprite sheet</span>
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Horizontal walk-cycle sprite sheet, exactly 4 frames in one row left to right, each frame 64x64 pixels, total image 256x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera on every frame. Frame 1: left foot forward right foot back, slight lean, pike diagonal at shoulder. Frame 2: passing, feet under body, pike more vertical. Frame 3: right foot forward left foot back, mirror of frame 1. Frame 4: passing, mirror of frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier. Only the same single pikeman repeated four times in walk poses." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_walk_sheet_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_sheet.png</code></dd></div>
+        
+      </dl>
+      <dl class="slice-meta">
+        <div><dt>Лист</dt><dd>4 кадра · horizontal · 256×64 px</dd></div>
+        <div><dt>Ячейка</dt><dd>64×64 px, без зазоров</dd></div>
+        <div><dt>Нарезка →</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_01.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_02.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_03.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_04.png</code></dd></div>
+      </dl>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Horizontal walk-cycle sprite sheet, exactly 4 frames in one row left to right, each frame 64x64 pixels, total image 256x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera on every frame. Frame 1: left foot forward right foot back, slight lean, pike diagonal at shoulder. Frame 2: passing, feet under body, pike more vertical. Frame 3: right foot forward left foot back, mirror of frame 1. Frame 4: passing, mirror of frame 2. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier. Only the same single pikeman repeated four times in walk poses.</p>
+    </article>
+
+    <article class="card experimental" data-team="p1" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#23</span>
+        <span class="badge team-p1">p1 · синие</span>
+        <span class="badge unit">Пикинёр · full sheet</span>
+        <span class="badge exp">эксперимент · sprite sheet</span>
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Complete pikeman animation sprite sheet, exactly 10 frames in one horizontal row left to right, each frame 64x64 pixels, total image 640x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera, same armor, helmet, plume, team colors, and pike on every frame. Frame 1 idle: standing, pike vertical, feet shoulder-width. Frame 2 idle: breathing, pike slightly tilted forward. Frame 3 walk: left foot forward, slight lean, pike diagonal at shoulder. Frame 4 walk: passing, feet under body, pike more vertical. Frame 5 walk: right foot forward, mirror of frame 3. Frame 6 walk: passing, mirror of frame 4. Frame 7 attack: wind-up, pike pulled back over shoulder, torso twisted. Frame 8 attack: full thrust, pike extended horizontally right, front foot lunged. Frame 9 attack: recovery, pike forward but pulling back. Frame 10 defend: wide low stance, pike angled forward-down blocking. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier, no different characters, no costume changes between frames. Only the same single pikeman repeated ten times in different poses." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_full_sheet_p1</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_full_sheet.png</code></dd></div>
+        
+      </dl>
+      <dl class="slice-meta">
+        <div><dt>Лист</dt><dd>10 кадра · horizontal · 640×64 px</dd></div>
+        <div><dt>Ячейка</dt><dd>64×64 px, без зазоров</dd></div>
+        <div><dt>Нарезка →</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p1/pikeman_idle_01.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_idle_02.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_01.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_02.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_03.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_walk_04.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_attack_01.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_attack_02.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_attack_03.png, client/assets/cossacks-origin/generated/pikeman/p1/pikeman_defend_01.png</code></dd></div>
+      </dl>
+      <p class="extra-prompt"><strong>Negative:</strong> No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier, no different characters, no costume changes between frames. Only the same single pikeman repeated ten times in different poses.</p>
+      <p class="extra-prompt"><strong>RU:</strong> Пикинёр CEW, синяя команда: один горизонтальный лист 640×64, 10 кадров по 64×64 без зазоров — idle (2), walk (4), attack (3), defend (1) слева направо. Один и тот же персонаж, изометрия 3/4, прозрачный фон.</p>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark blue tunic and tassets with bright gold trim (blue team). Complete pikeman animation sprite sheet, exactly 10 frames in one horizontal row left to right, each frame 64x64 pixels, total image 640x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera, same armor, helmet, plume, team colors, and pike on every frame. Frame 1 idle: standing, pike vertical, feet shoulder-width. Frame 2 idle: breathing, pike slightly tilted forward. Frame 3 walk: left foot forward, slight lean, pike diagonal at shoulder. Frame 4 walk: passing, feet under body, pike more vertical. Frame 5 walk: right foot forward, mirror of frame 3. Frame 6 walk: passing, mirror of frame 4. Frame 7 attack: wind-up, pike pulled back over shoulder, torso twisted. Frame 8 attack: full thrust, pike extended horizontally right, front foot lunged. Frame 9 attack: recovery, pike forward but pulling back. Frame 10 defend: wide low stance, pike angled forward-down blocking. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier, no different characters, no costume changes between frames. Only the same single pikeman repeated ten times in different poses.</p>
+    </article>
+
+    <article class="card experimental" data-team="p2" data-unit="pikeman">
+      <header class="card-head">
+        <span class="num">#24</span>
+        <span class="badge team-p2">p2 · красные</span>
+        <span class="badge unit">Пикинёр · full sheet</span>
+        <span class="badge exp">эксперимент · sprite sheet</span>
+        <span class="badge ref">+ эталон idle</span>
+        <button type="button" class="copy-btn" data-copy="Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Complete pikeman animation sprite sheet, exactly 10 frames in one horizontal row left to right, each frame 64x64 pixels, total image 640x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera, same armor, helmet, plume, team colors, and pike on every frame. Frame 1 idle: standing, pike vertical, feet shoulder-width. Frame 2 idle: breathing, pike slightly tilted forward. Frame 3 walk: left foot forward, slight lean, pike diagonal at shoulder. Frame 4 walk: passing, feet under body, pike more vertical. Frame 5 walk: right foot forward, mirror of frame 3. Frame 6 walk: passing, mirror of frame 4. Frame 7 attack: wind-up, pike pulled back over shoulder, torso twisted. Frame 8 attack: full thrust, pike extended horizontally right, front foot lunged. Frame 9 attack: recovery, pike forward but pulling back. Frame 10 defend: wide low stance, pike angled forward-down blocking. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier, no different characters, no costume changes between frames. Only the same single pikeman repeated ten times in different poses." title="Копировать промпт">Копировать</button>
+      </header>
+      <dl class="meta">
+        <div><dt>ID</dt><dd><code>pikeman_full_sheet_p2</code></dd></div>
+        <div><dt>Файл</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_full_sheet.png</code></dd></div>
+        
+      </dl>
+      <dl class="slice-meta">
+        <div><dt>Лист</dt><dd>10 кадра · horizontal · 640×64 px</dd></div>
+        <div><dt>Ячейка</dt><dd>64×64 px, без зазоров</dd></div>
+        <div><dt>Нарезка →</dt><dd><code>client/assets/cossacks-origin/generated/pikeman/p2/pikeman_idle_01.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_idle_02.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_01.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_02.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_03.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_walk_04.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_attack_01.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_attack_02.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_attack_03.png, client/assets/cossacks-origin/generated/pikeman/p2/pikeman_defend_01.png</code></dd></div>
+      </dl>
+      <p class="extra-prompt"><strong>Negative:</strong> No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier, no different characters, no costume changes between frames. Only the same single pikeman repeated ten times in different poses.</p>
+      <p class="extra-prompt"><strong>RU:</strong> Пикинёр CEW, красная команда: один горизонтальный лист 640×64, 10 кадров по 64×64 без зазоров — idle (2), walk (4), attack (3), defend (1) слева направо. Один и тот же персонаж, изометрия 3/4, прозрачный фон.</p>
+      <p class="prompt">Same character as the reference image. Keep identical armor, helmet, red plume, team trim colors, pike design, proportions, and camera angle. Only change pose. Small 2D game sprite, 17th century European pikeman, full polished steel plate armor, burgonet helmet with large wavy red plume, long wooden pike with steel head, classic Cossacks European Wars RTS pixel art, clean painted pixel shading on metal, isometric 3/4 view facing slightly right, transparent background only, feet near bottom of frame, 64x64 game asset, sharp readable silhouette. Dark red tunic and tassets with bright gold trim (red team). Complete pikeman animation sprite sheet, exactly 10 frames in one horizontal row left to right, each frame 64x64 pixels, total image 640x64 pixels, equal cell width, no padding between cells, transparent background. Same isometric 3/4 camera, same armor, helmet, plume, team colors, and pike on every frame. Frame 1 idle: standing, pike vertical, feet shoulder-width. Frame 2 idle: breathing, pike slightly tilted forward. Frame 3 walk: left foot forward, slight lean, pike diagonal at shoulder. Frame 4 walk: passing, feet under body, pike more vertical. Frame 5 walk: right foot forward, mirror of frame 3. Frame 6 walk: passing, mirror of frame 4. Frame 7 attack: wind-up, pike pulled back over shoulder, torso twisted. Frame 8 attack: full thrust, pike extended horizontally right, front foot lunged. Frame 9 attack: recovery, pike forward but pulling back. Frame 10 defend: wide low stance, pike angled forward-down blocking. No grass, no ground tile, no platform, no flowers, no shadow blob, no text, no watermark, no frame numbers, no grid lines, no borders around the sheet, no gaps or dividers between frames, no blur, no 3D render, no photorealistic photo, no modern soldier, no different characters, no costume changes between frames. Only the same single pikeman repeated ten times in different poses.</p>
+    </article>
+    </div>
+
+    <footer>
+      Сгенерировано <code>scripts/build-sprite-prompts-viewer.mjs</code> ·
+      <a href="/">← в игру</a>
+    </footer>
+  </div>
+
+  <script>
+    const cards = [...document.querySelectorAll('.card')];
+    const countEl = document.getElementById('count');
+    let filter = 'all';
+
+    function visibleCards() {
+      return cards.filter((c) => filter === 'all' || c.dataset.team === filter);
+    }
+
+    function updateView() {
+      cards.forEach((c) => {
+        c.classList.toggle('hidden', filter !== 'all' && c.dataset.team !== filter);
+      });
+      countEl.textContent = visibleCards().length + ' / ' + cards.length;
+    }
+
+    document.querySelectorAll('.filter').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        filter = btn.dataset.filter;
+        updateView();
+      });
+    });
+
+    async function copyText(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (btn) {
+          btn.classList.add('copied');
+          const prev = btn.textContent;
+          btn.textContent = 'Скопировано';
+          setTimeout(() => {
+            btn.classList.remove('copied');
+            btn.textContent = prev;
+          }, 1400);
+        }
+      } catch {
+        window.prompt('Скопируйте промпт:', text);
+      }
+    }
+
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.dataset.copy, btn));
+    });
+
+    document.getElementById('copyAll').addEventListener('click', () => {
+      const text = visibleCards()
+        .map((c) => {
+          const id = c.querySelector('.meta code')?.textContent || '';
+          const prompt = c.querySelector('.prompt')?.textContent || '';
+          return id + '\n' + prompt;
+        })
+        .join('\n\n---\n\n');
+      copyText(text, null);
+    });
+
+    updateView();
+  </script>
+</body>
+</html>

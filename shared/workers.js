@@ -14,6 +14,7 @@ import {
   occupiesCell,
 } from './buildings.js';
 import { isForestAt, isPassable, manhattan, tileAt } from './map.js';
+import { isActivePlayer, isCellInPeaceZone, isPeacePeriod } from './peace.js';
 
 export const WORK_ANIM = {
   MINE: 'mine',
@@ -103,7 +104,6 @@ export function canPeasantReachWorkSite(state, peasant, building) {
   if (!building || building.owner !== peasant.owner || building.hp <= 0) return false;
   if (peasant.insideBuilding === building.id) return true;
   if (isValidWorkCell(state, building, peasant.x, peasant.y)) return true;
-  if (building.type === BUILDING_TYPES.LUMBER_MILL) return false;
   if (occupiesCell(building, peasant.x, peasant.y)) return true;
   return isAdjacentToFootprint(peasant.x, peasant.y, building);
 }
@@ -156,6 +156,7 @@ export function canPlaceFarmField(state, farm, x, y) {
   if (state.units.some((u) => u.x === x && u.y === y && isUnitVisibleOnMap(u))) return false;
 
   if (occupiesCell(farm, x, y)) return false;
+  if (isPeacePeriod(state) && !isCellInPeaceZone(state, farm.owner, x, y)) return false;
 
   const touchesFarm = isNearPeasantForBuild(x, y, farm);
   const touchesField = farmFields(farm).some((f) => manhattan({ x, y }, f) === 1);
@@ -207,7 +208,7 @@ export function getLegalFarmExpansions(state, farmId, playerId) {
   if (
     !farm ||
     farm.owner !== playerId ||
-    farm.owner !== state.currentPlayer ||
+    !isActivePlayer(state, playerId) ||
     farm.type !== BUILDING_TYPES.FARM ||
     farm.hp <= 0
   ) {

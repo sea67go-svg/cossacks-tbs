@@ -4,11 +4,12 @@ import {
   getUnitSprite,
   drawSprite,
 } from './sprites.js';
-import { BUILDING_STATS, MAP_WIDTH, MAP_HEIGHT } from '../shared/constants.js';
-import { footprint, footprintCells, goldMineAt, isWorkerBuilding } from '../shared/buildings.js';
+import { BUILDING_STATS, MAP_WIDTH, MAP_HEIGHT, isRecruitBuilding, BUILDING_TYPES } from '../shared/constants.js';
+import { footprint, footprintCells, goldMineAt, isWorkerBuilding, bridgeOrientation } from '../shared/buildings.js';
 import { farmFields, WORK_ANIM, countActiveWorkers, workerCapacity } from '../shared/workers.js';
-import { BUILDING_TYPES } from '../shared/constants.js';
+import { computeMarchPath, getMarchTarget } from '../shared/march.js';
 import { neighbors8 } from '../shared/map.js';
+import { computeVision } from '../shared/game.js';
 
 const TILE_SIZE = 176;
 const MAP_OFFSET = 56;
@@ -19,6 +20,9 @@ const TERRAIN_COLORS = {
   water: '#2d5f8a',
   hill: '#6b5d45',
 };
+
+const ROAD_FILL = 'rgba(196, 168, 118, 0.72)';
+const ROAD_EDGE = 'rgba(120, 96, 56, 0.45)';
 
 const DEPOSIT_COLORS = {
   marker: '#d4af37',
@@ -38,12 +42,14 @@ const UNIT_ICONS = {
 const BUILDING_ICONS = {
   town_center: 'Р',
   barracks: 'Кз',
+  smithy: 'Ку',
   stable: 'Кн',
   artillery_yard: 'Ар',
   farm: 'Ф',
   lumber_mill: 'Лс',
   gold_mine: 'Ш',
   bridge: 'Мт',
+  watchtower: 'Бш',
 };
 
 const UNIT_NAMES = {
@@ -59,12 +65,14 @@ const UNIT_NAMES = {
 const BUILDING_NAMES = {
   town_center: 'Ратуша',
   barracks: 'Казарма',
+  smithy: 'Кузница',
   stable: 'Конюшня',
   artillery_yard: 'Артдвор',
   farm: 'Ферма',
   lumber_mill: 'Лесопилка',
   gold_mine: 'Золотая шахта',
   bridge: 'Мост',
+  watchtower: 'Башня',
 };
 
 export class Renderer {
@@ -82,11 +90,108 @@ export class Renderer {
     this.hoverTile = null;
     this.buildMode = false;
     this.rallyMode = false;
+    this.moveOrderMode = false;
     this.farmExpandMode = false;
+    this.roadMode = false;
+    this.selectedBuildType = BUILDING_TYPES.FARM;
+    this.viewerId = null;
+    this.orderFlashes = new Map();
+    this.unitMotions = new Map();
+    this.animFrame = null;
+  }
+
+  queueMotionFromStates(prevState, nextState, viewerId) {
+    if (!prevState || !nextState || !viewerId) return;
+    const { visible } = computeVision(prevState, viewerId);
+    const prevUnits = new Map(prevState.units.map((u) => [u.id, u]));
+
+    for (const unit of nextState.units) {
+      if (!unit.hp || unit.hp <= 0) continue;
+      const before = prevUnits.get(unit.id);
+      if (!before || (before.x === unit.x && before.y === unit.y)) continue;
+      const fromKey = `${before.x},${before.y}`;
+      const toKey = `${unit.x},${unit.y}`;
+      if (!visible.has(fromKey) && !visible.has(toKey)) continue;
+      this.unitMotions.set(unit.id, {
+        fromX: before.x,
+        fromY: before.y,
+        toX: unit.x,
+        toY: unit.y,
+        start: performance.now(),
+        duration: 400,
+      });
+    }
+
+    this.ensureAnimLoop();
+  }
+
+  getUnitDrawTile(unit) {
+    const anim = this.unitMotions.get(unit.id);
+    if (!anim) return { x: unit.x, y: unit.y };
+    const t = Math.min(1, (performance.now() - anim.start) / anim.duration);
+    const ease = t * (2 - t);
+    if (t >= 1) {
+      this.unitMotions.delete(unit.id);
+      return { x: unit.x, y: unit.y };
+    }
+    return {
+      x: anim.fromX + (anim.toX - anim.fromX) * ease,
+      y: anim.fromY + (anim.toY - anim.fromY) * ease,
+    };
+  }
+
+  ensureAnimLoop() {
+    if (this.animFrame) return;
+    const tick = () => {
+      const now = performance.now();
+      for (const [id, anim] of this.unitMotions) {
+        if (now - anim.start >= anim.duration) {
+          this.unitMotions.delete(id);
+        }
+      }
+      if (this.unitMotions.size === 0) {
+        this.animFrame = null;
+        return;
+      }
+      this.draw();
+      this.animFrame = requestAnimationFrame(tick);
+    };
+    this.animFrame = requestAnimationFrame(tick);
+  }
+
+  clearUnitMotions() {
+    this.unitMotions.clear();
+    if (this.animFrame) {
+      cancelAnimationFrame(this.animFrame);
+      this.animFrame = null;
+    }
+  }
+
+  flashOrder(entityId, durationMs = 300) {
+    if (!entityId) return;
+    this.orderFlashes.set(entityId, Date.now() + durationMs);
+  }
+
+  isOrderFlashing(entityId) {
+    const until = this.orderFlashes.get(entityId);
+    if (!until) return false;
+    if (Date.now() > until) {
+      this.orderFlashes.delete(entityId);
+      return false;
+    }
+    return true;
   }
 
   setState(state) {
     this.state = state;
+    const mapW = state?.map?.width ?? MAP_WIDTH;
+    const mapH = state?.map?.height ?? MAP_HEIGHT;
+    this.canvas.width = MAP_OFFSET * 2 + mapW * TILE_SIZE;
+    this.canvas.height = MAP_OFFSET * 2 + mapH * TILE_SIZE;
+  }
+
+  setSelectedBuildType(type) {
+    this.selectedBuildType = type;
   }
 
   setSelection(unitId, buildingId = null) {
@@ -94,13 +199,36 @@ export class Renderer {
     this.selectedBuildingId = buildingId;
     this.buildMode = false;
     this.rallyMode = false;
+    this.moveOrderMode = false;
     this.farmExpandMode = false;
+  }
+
+  setMoveOrderMode(enabled) {
+    this.moveOrderMode = enabled;
+    if (enabled) {
+      this.buildMode = false;
+      this.rallyMode = false;
+      this.farmExpandMode = false;
+      this.roadMode = false;
+    }
   }
 
   setBuildMode(enabled) {
     this.buildMode = enabled;
     if (enabled) {
       this.rallyMode = false;
+      this.moveOrderMode = false;
+      this.farmExpandMode = false;
+      this.roadMode = false;
+    }
+  }
+
+  setRoadMode(enabled) {
+    this.roadMode = enabled;
+    if (enabled) {
+      this.buildMode = false;
+      this.rallyMode = false;
+      this.moveOrderMode = false;
       this.farmExpandMode = false;
     }
   }
@@ -109,7 +237,9 @@ export class Renderer {
     this.rallyMode = enabled;
     if (enabled) {
       this.buildMode = false;
+      this.moveOrderMode = false;
       this.farmExpandMode = false;
+      this.roadMode = false;
     }
   }
 
@@ -118,6 +248,8 @@ export class Renderer {
     if (enabled) {
       this.buildMode = false;
       this.rallyMode = false;
+      this.moveOrderMode = false;
+      this.roadMode = false;
     }
   }
 
@@ -150,9 +282,13 @@ export class Renderer {
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     this.drawMap();
+    this.drawRoads();
     this.drawFog();
     this.drawFarmFields();
     this.drawHighlights();
+    this.drawPeaceBorder();
+    this.drawMarchPaths();
+    this.drawBuildingRallyLinks();
     this.drawRallyMarkers();
     this.drawBuildings();
     this.drawUnits();
@@ -189,6 +325,28 @@ export class Renderer {
             ctx.fill();
           }
         }
+      }
+    }
+  }
+
+  drawRoads() {
+    const { ctx, state } = this;
+    const roads = state.roads;
+    if (!roads) return;
+
+    for (const playerId of ['p1', 'p2']) {
+      const tiles = roads[playerId] || [];
+      if (!tiles.length) continue;
+      const tint = state.players?.[playerId]?.color;
+      for (const key of tiles) {
+        const [x, y] = key.split(',').map(Number);
+        const pos = this.tileToScreen(x, y);
+        const size = this.tileSize - 1;
+        ctx.fillStyle = tint ? `${tint}55` : ROAD_FILL;
+        ctx.fillRect(pos.x + 8, pos.y + 8, size - 16, size - 16);
+        ctx.strokeStyle = ROAD_EDGE;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(pos.x + 10, pos.y + 10, size - 20, size - 20);
       }
     }
   }
@@ -485,12 +643,27 @@ export class Renderer {
         }
       }
 
-      if (this.buildMode && this.selectedUnitId) {
+      if (this.buildMode && this.selectedUnitId && this.selectedBuildType) {
+        const sites =
+          this.state.legal?.buildSites?.[this.selectedUnitId]?.[this.selectedBuildType] || [];
+        for (const site of sites) {
+          const pos = this.tileToScreen(site.x, site.y);
+          ctx.fillStyle = 'rgba(201, 162, 39, 0.35)';
+          ctx.fillRect(pos.x, pos.y, this.tileSize - 1, this.tileSize - 1);
+        }
+      } else if (this.roadMode && this.selectedUnitId) {
+        const sites = this.state.legal?.roadSites?.[this.selectedUnitId] || [];
+        for (const site of sites) {
+          const pos = this.tileToScreen(site.x, site.y);
+          ctx.fillStyle = 'rgba(196, 168, 118, 0.55)';
+          ctx.fillRect(pos.x, pos.y, this.tileSize - 1, this.tileSize - 1);
+        }
+      } else if (this.buildMode && this.selectedUnitId) {
         const unit = this.state.units.find((u) => u.id === this.selectedUnitId);
         if (unit) {
           for (const n of neighbors8(unit.x, unit.y)) {
             const pos = this.tileToScreen(n.x, n.y);
-            ctx.fillStyle = 'rgba(201, 162, 39, 0.35)';
+            ctx.fillStyle = 'rgba(201, 162, 39, 0.2)';
             ctx.fillRect(pos.x, pos.y, this.tileSize - 1, this.tileSize - 1);
           }
         }
@@ -506,6 +679,15 @@ export class Renderer {
       }
     }
 
+    if (this.moveOrderMode && this.selectedUnitId) {
+      const targets = this.state.legal.moveOrderTargets?.[this.selectedUnitId] || [];
+      for (const target of targets) {
+        const pos = this.tileToScreen(target.x, target.y);
+        ctx.fillStyle = 'rgba(100, 200, 255, 0.38)';
+        ctx.fillRect(pos.x, pos.y, this.tileSize - 1, this.tileSize - 1);
+      }
+    }
+
     if (this.farmExpandMode && this.selectedBuildingId) {
       const targets = this.state.legal.farmExpansions?.[this.selectedBuildingId] || [];
       for (const target of targets) {
@@ -516,30 +698,170 @@ export class Renderer {
     }
   }
 
+  drawMarchPaths() {
+    const { ctx, state } = this;
+    if (!state) return;
+
+    for (const unit of state.units) {
+      if (unit.owner !== this.viewerId || unit.hp <= 0) continue;
+      const target = getMarchTarget(unit);
+      if (!target) continue;
+
+      const path = computeMarchPath(state, unit, target);
+      if (path.length < 2) continue;
+
+      const isSelected = unit.id === this.selectedUnitId;
+      const isRally = Boolean(unit.rallyTarget && !unit.moveTarget);
+      const pathColor = unit.moveTarget
+        ? isSelected
+          ? '#5cd4ff'
+          : '#3eb8f0'
+        : isSelected
+          ? '#ffd45a'
+          : '#f0b830';
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.lineWidth = isSelected ? 8 : 6.5;
+      ctx.beginPath();
+      for (let i = 0; i < path.length; i += 1) {
+        const pos = this.tileToScreen(path[i].x, path[i].y);
+        const cx = pos.x + this.tileSize * 0.5;
+        const cy = pos.y + this.tileSize * 0.5;
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = pathColor;
+      ctx.globalAlpha = isSelected ? 0.95 : 0.82;
+      ctx.lineWidth = isSelected ? 5 : 4;
+      ctx.beginPath();
+      for (let i = 0; i < path.length; i += 1) {
+        const pos = this.tileToScreen(path[i].x, path[i].y);
+        const cx = pos.x + this.tileSize * 0.5;
+        const cy = pos.y + this.tileSize * 0.5;
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      const end = path[path.length - 1];
+      const endPos = this.tileToScreen(end.x, end.y);
+      const ecx = endPos.x + this.tileSize * 0.5;
+      const ecy = endPos.y + this.tileSize * 0.42;
+      if (isRally) {
+        this.drawRallyFlag(ctx, ecx, ecy, isSelected ? '#ff5555' : '#e04040');
+      } else if (unit.moveTarget && end.x === target.x && end.y === target.y) {
+        ctx.save();
+        ctx.strokeStyle = '#3eb8f0';
+        ctx.fillStyle = 'rgba(62, 184, 240, 0.35)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(ecx, ecy, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  drawBuildingRallyLinks() {
+    const { ctx, state } = this;
+    if (!state) return;
+
+    for (const building of state.buildings) {
+      if (!isRecruitBuilding(building.type) || !building.rally || building.hp <= 0) continue;
+      if (building.owner !== this.viewerId) continue;
+
+      const { w, h } = footprint(building.type);
+      const from = this.tileToScreen(building.x + w / 2, building.y + h / 2);
+      const to = this.tileToScreen(building.rally.x, building.rally.y);
+      const fx = from.x + this.tileSize * 0.25;
+      const fy = from.y + this.tileSize * 0.25;
+      const tx = to.x + this.tileSize * 0.5;
+      const ty = to.y + this.tileSize * 0.5;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(200, 50, 50, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 90, 90, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   drawRallyMarkers() {
     const { ctx, state } = this;
     if (!state) return;
 
     for (const building of state.buildings) {
-      if (building.type !== 'town_center' || !building.rally || building.hp <= 0) continue;
+      if (!isRecruitBuilding(building.type) || !building.rally || building.hp <= 0) continue;
       if (building.owner !== this.viewerId) continue;
 
       const pos = this.tileToScreen(building.rally.x, building.rally.y);
       const cx = pos.x + this.tileSize * 0.5;
-      const cy = pos.y + this.tileSize * 0.35;
-
-      ctx.fillStyle = 'rgba(220, 60, 60, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 18);
-      ctx.lineTo(cx + 14, cy + 10);
-      ctx.lineTo(cx - 14, cy + 10);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#fff3c4';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      const cy = pos.y + this.tileSize * 0.42;
+      this.drawRallyFlag(ctx, cx, cy, '#e04040');
     }
+  }
+
+  drawRallyFlag(ctx, cx, cy, fillColor = '#e04040') {
+    ctx.save();
+    ctx.strokeStyle = '#4a3020';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 14);
+    ctx.lineTo(cx, cy - 20);
+    ctx.stroke();
+    ctx.fillStyle = fillColor;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 20);
+    ctx.lineTo(cx + 20, cy - 13);
+    ctx.lineTo(cx, cy - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fff3c4';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPeaceBorder() {
+    if (!this.state?.peace?.active) return;
+    const borderX = this.state.peace.borderX;
+    if (!Number.isFinite(borderX)) return;
+
+    const { ctx, state } = this;
+    const top = this.tileToScreen(borderX, 0);
+    const bottom = this.tileToScreen(borderX, state.map.height - 1);
+    const x = top.x - 1;
+    const y = top.y;
+    const h = bottom.y + this.tileSize - top.y;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 214, 90, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + h);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   drawBuildings() {
@@ -553,7 +875,9 @@ export class Renderer {
       const sprite = getBuildingSprite(building.type);
       const teamColor = state.players[building.owner]?.color || '#888';
 
-      if (sprite) {
+      if (sprite && building.type === BUILDING_TYPES.BRIDGE) {
+        this.drawBridgeSprite(ctx, sprite, building, pos, drawW, drawH, teamColor);
+      } else if (sprite) {
         this.drawBuildingSprite(ctx, sprite, pos, drawW, drawH, teamColor);
       } else if (building.type === BUILDING_TYPES.BRIDGE) {
         this.drawBridgeGraphic(ctx, building, pos, drawW, drawH, teamColor);
@@ -567,12 +891,40 @@ export class Renderer {
         ctx.strokeRect(pos.x + 3, pos.y + 3, drawW - 6, drawH - 6);
       }
 
+      if (building.owner === this.viewerId && isRecruitBuilding(building.type)) {
+        if (building.rally) {
+          ctx.fillStyle = 'rgba(220, 60, 60, 0.9)';
+          ctx.beginPath();
+          ctx.moveTo(pos.x + drawW - 10, pos.y + 8);
+          ctx.lineTo(pos.x + drawW + 4, pos.y + 16);
+          ctx.lineTo(pos.x + drawW - 10, pos.y + 24);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(140, 140, 150, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(pos.x + 4, pos.y + 4, drawW - 8, drawH - 8);
+          ctx.restore();
+        }
+      }
+
+      if (this.isOrderFlashing(building.id)) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 230, 120, 0.95)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(pos.x + 1, pos.y + 1, drawW - 2, drawH - 2);
+        ctx.restore();
+      }
+
       this.drawHpBar(pos.x + 16, pos.y + 12, drawW - 32, building.hp, maxHp);
     }
   }
 
   drawWorkerBuildingBars() {
     const { ctx, state } = this;
+    const minBarWidth = 72;
     for (const building of state.buildings) {
       if (!isWorkerBuilding(building.type) || building.hp <= 0) continue;
       const { w, h } = footprint(building.type);
@@ -581,7 +933,13 @@ export class Renderer {
       const drawH = h * this.tileSize - 1;
       const capacity = workerCapacity(state, building);
       const active = countActiveWorkers(state, building);
-      this.drawWorkerBar(pos.x + 8, pos.y + drawH - 22, drawW - 16, active, capacity);
+      const barWidth = Math.max(minBarWidth, drawW - 16);
+      const barX = pos.x + (drawW - barWidth) / 2;
+      const barY =
+        building.type === BUILDING_TYPES.GOLD_MINE || drawW < minBarWidth
+          ? pos.y - 18
+          : pos.y + drawH - 22;
+      this.drawWorkerBar(barX, barY, barWidth, active, capacity);
     }
   }
 
@@ -605,8 +963,70 @@ export class Renderer {
     ctx.restore();
   }
 
+  drawBridgeSprite(ctx, sprite, building, pos, drawW, drawH, teamColor) {
+    const { x, y } = pos;
+    const orient = bridgeOrientation(this.state?.map, building.x, building.y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, drawW, drawH);
+    ctx.clip();
+    if (orient === 'ns') {
+      const cx = x + drawW / 2;
+      const cy = y + drawH / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI / 2);
+      ctx.translate(-cx, -cy);
+    }
+    drawSprite(ctx, sprite, x, y, drawW, {
+      width: drawW,
+      height: drawH,
+      anchor: 'bottom',
+      padRatio: 0.04,
+      fit: 'contain',
+    });
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = teamColor;
+    ctx.globalAlpha = 0.28;
+    ctx.fillRect(x, y, drawW, drawH);
+    ctx.restore();
+  }
+
   drawBridgeGraphic(ctx, building, pos, drawW, drawH, teamColor) {
     const { x, y } = pos;
+    const orient = bridgeOrientation(this.state?.map, building.x, building.y);
+
+    ctx.fillStyle = 'rgba(20, 50, 80, 0.4)';
+    ctx.fillRect(x, y, drawW, drawH);
+
+    if (orient === 'ns') {
+      const plankW = Math.max(14, Math.floor(drawW * 0.28));
+      const plankX = x + Math.floor((drawW - plankW) / 2);
+      const pad = Math.max(8, Math.floor(drawH * 0.12));
+      const py = y + pad;
+      const ph = drawH - pad * 2;
+      const grad = ctx.createLinearGradient(plankX, py, plankX + plankW, py);
+      grad.addColorStop(0, '#8b6914');
+      grad.addColorStop(0.5, '#a07828');
+      grad.addColorStop(1, '#6b4f12');
+      ctx.fillStyle = grad;
+      ctx.fillRect(plankX, py, plankW, ph);
+      ctx.strokeStyle = '#3d2e0a';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(plankX + 1, py + 1, plankW - 2, ph - 2);
+      ctx.strokeStyle = '#c9a84c';
+      ctx.lineWidth = 1;
+      for (const t of [0.25, 0.5, 0.75]) {
+        ctx.beginPath();
+        ctx.moveTo(plankX + plankW * 0.3, py + ph * (t - 0.08));
+        ctx.lineTo(plankX + plankW * 0.3, py + ph * (t + 0.08));
+        ctx.stroke();
+      }
+      ctx.strokeStyle = this.shiftColor(teamColor, 20);
+      ctx.lineWidth = 3;
+      ctx.strokeRect(plankX - 2, py - 2, plankW + 4, ph + 4);
+      return;
+    }
+
     const plankH = Math.max(14, Math.floor(drawH * 0.28));
     const plankY = y + Math.floor((drawH - plankH) / 2);
     const pad = Math.max(8, Math.floor(drawW * 0.12));
@@ -690,9 +1110,18 @@ export class Renderer {
     const { ctx, state } = this;
     for (const unit of state.units) {
       if (!unit.hp || unit.hp <= 0 || unit.insideBuilding) continue;
-      const pos = this.tileToScreen(unit.x, unit.y);
+      const tile = this.getUnitDrawTile(unit);
+      const pos = this.tileToScreen(tile.x, tile.y);
       const size = this.tileSize - 1;
       const sprite = getUnitSprite(unit.type, unit.owner);
+      const marchTarget = getMarchTarget(unit);
+      const isOwn = unit.owner === this.viewerId;
+      const idleOwn = isOwn && !marchTarget;
+
+      ctx.save();
+      if (idleOwn) {
+        ctx.globalAlpha = 0.82;
+      }
 
       if (sprite) {
         drawSprite(ctx, sprite, pos.x, pos.y, size, {
@@ -715,11 +1144,49 @@ export class Renderer {
           pos.y + this.tileSize / 2 + 8,
         );
       }
+      ctx.restore();
+
+      if (isOwn && marchTarget) {
+        const badgeColor = unit.moveTarget ? 'rgba(80, 180, 255, 0.95)' : 'rgba(255, 196, 72, 0.95)';
+        const bx = pos.x + size - 14;
+        const by = pos.y + 10;
+        ctx.fillStyle = badgeColor;
+        ctx.beginPath();
+        ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1a1a1a';
+        ctx.font = 'bold 11px Georgia';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('→', bx, by + 1);
+      }
+
+      if (this.isOrderFlashing(unit.id)) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 230, 120, 0.95)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(pos.x + 2, pos.y + 2, size - 4, size - 4);
+        ctx.restore();
+      }
 
       if (unit.id === this.selectedUnitId) {
         ctx.lineWidth = 4;
         ctx.strokeStyle = '#f6d66a';
         ctx.strokeRect(pos.x + 6, pos.y + 6, size - 12, size - 12);
+      }
+
+      if (unit.defending) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(180, 210, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(
+          pos.x + this.tileSize / 2,
+          pos.y + this.tileSize / 2,
+          this.tileSize * 0.38,
+          0,
+          Math.PI * 2,
+        );
+        ctx.stroke();
       }
 
       this.drawHpBar(

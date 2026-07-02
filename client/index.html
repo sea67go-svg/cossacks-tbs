@@ -2,7 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Казаки TBS — пошаговая стратегия</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
@@ -22,15 +22,68 @@
       <div class="panel">
         <h2>Лобби</h2>
         <label for="playerName">Имя полководца</label>
-        <input id="playerName" value="Полководец" maxlength="24" />
+        <input id="playerName" list="commanderNames" value="Полководец" maxlength="24" autocomplete="off" />
+        <datalist id="commanderNames"></datalist>
+
+        <h3 class="settings-heading">Страна</h3>
+        <div id="nationCards" class="nation-cards" role="listbox" aria-label="Выбор страны"></div>
+        <p id="nationDesc" class="nation-desc"></p>
 
         <label for="scenarioSelect">Сценарий</label>
         <select id="scenarioSelect">
           <option value="classic">Классика — разрушить ратушу</option>
           <option value="gold_rush">Золотая лихорадка — борьба за золото</option>
+          <option value="battle">Сражение — уничтожить армию противника</option>
           <option value="survival">Выживание — 15 ходов против волн (только vs ИИ)</option>
         </select>
         <p id="scenarioDesc" class="scenario-desc">Разрушьте вражескую ратушу или уничтожьте всю армию противника.</p>
+
+        <div id="battleArmyWrap" class="battle-army-wrap hidden">
+          <label for="battleArmySelect">Состав армий</label>
+          <select id="battleArmySelect">
+            <option value="mirror">Зеркальные (одинаковые)</option>
+            <option value="asymmetric">Разные, но равные</option>
+            <option value="random" selected>Случайный выбор</option>
+          </select>
+        </div>
+
+        <h3 class="settings-heading">Настройки партии</h3>
+
+        <label for="peaceSelect">Время до атаки</label>
+        <select id="peaceSelect">
+          <option value="0">Без мира</option>
+          <option value="4">4 раунда</option>
+          <option value="8" selected>8 раундов</option>
+          <option value="12">12 раундов</option>
+        </select>
+
+        <label for="resourcesSelect">Ресурсы</label>
+        <select id="resourcesSelect">
+          <option value="low">Мало</option>
+          <option value="normal" selected>Норма</option>
+          <option value="high">Много</option>
+        </select>
+
+        <label for="startModeSelect">Старт</label>
+        <select id="startModeSelect">
+          <option value="minimal" selected>Минимум (ратуша + крестьянин)</option>
+          <option value="standard">Стандартный набор</option>
+        </select>
+
+        <label for="mapSizeSelect">Размер карты</label>
+        <select id="mapSizeSelect">
+          <option value="small">Малая</option>
+          <option value="medium" selected>Средняя</option>
+          <option value="large">Большая</option>
+        </select>
+
+        <label for="waterSelect">Вода</label>
+        <select id="waterSelect">
+          <option value="none">Без воды</option>
+          <option value="river" selected>Реки</option>
+          <option value="lakes">Озёра</option>
+          <option value="mediterranean">Средиземноморская</option>
+        </select>
 
         <button id="startAiBtn">Играть против ИИ</button>
 
@@ -60,50 +113,145 @@
         <button id="readyBtn" class="hidden">Готов к бою</button>
         <button id="helpBtnLobby" type="button" class="secondary">Правила игры</button>
       </div>
+
+      <div class="panel replay-panel">
+        <h2>Повтор</h2>
+        <p class="replay-hint">Просмотр сохранённых партий с туманом войны с точки зрения выбранного игрока.</p>
+        <button type="button" id="refreshReplaysBtn" class="secondary">Обновить список</button>
+        <div id="replayList" class="replay-list">
+          <p class="replay-empty">Загрузка…</p>
+        </div>
+        <div id="replayLaunch" class="replay-launch hidden">
+          <label for="replayPerspective">Точка зрения</label>
+          <select id="replayPerspective">
+            <option value="p1">Синие</option>
+            <option value="p2">Красные</option>
+          </select>
+          <button type="button" id="startReplayBtn">Смотреть повтор</button>
+        </div>
+      </div>
     </section>
 
-    <main id="game" class="layout hidden">
-      <aside class="panel">
-        <h2>Ресурсы</h2>
-        <div class="resources">
-          <div class="resource"><span>Золото</span><strong id="resGold">0</strong></div>
-          <div class="resource"><span>Провизия</span><strong id="resFood">0</strong></div>
-          <div class="resource"><span>Древесина</span><strong id="resWood">0</strong></div>
+    <main id="game" class="game-shell panel-dock-right hidden">
+      <header class="game-hud" aria-label="Ресурсы и ход">
+        <div class="resources-bar">
+          <div class="resource" title="Золото">
+            <span class="resource-label">Золото</span>
+            <strong id="resGold">0</strong>
+          </div>
+          <div class="resource" title="Провизия">
+            <span class="resource-label">Провизия</span>
+            <strong id="resFood">0</strong>
+          </div>
+          <div class="resource" title="Древесина">
+            <span class="resource-label">Древесина</span>
+            <strong id="resWood">0</strong>
+          </div>
+          <div class="resource population-line" title="Население">
+            <span class="resource-label">Население</span>
+            <strong id="resPopulation">0 / 0</strong>
+          </div>
         </div>
-        <div class="resource population-line">
-          <span>Население</span><strong id="resPopulation">0 / 0</strong>
+        <div id="turnInfo" class="status-line turn-info"></div>
+        <div class="hud-menu-actions" aria-label="Меню">
+          <div class="hud-dock-wrap">
+            <button type="button" id="hudDockBtn" class="hud-icon-btn" title="Раскладка панели" aria-haspopup="menu" aria-expanded="false">⊞</button>
+            <div id="hudDockMenu" class="hud-dock-menu hidden" role="menu" aria-label="Раскладка панели">
+              <button type="button" role="menuitem" data-dock="bottom">Снизу</button>
+              <button type="button" role="menuitem" data-dock="left">Слева</button>
+              <button type="button" role="menuitem" data-dock="right">Справа</button>
+            </div>
+          </div>
+          <button type="button" id="hudHelpBtn" class="hud-icon-btn" title="Справка">?</button>
+          <button type="button" id="hudLogBtn" class="hud-icon-btn" title="Хроника">📜</button>
+          <button id="endTurnBtn" type="button" class="hud-icon-btn hud-icon-primary" title="Закончить ход">⏭</button>
+          <button id="resignBtn" type="button" class="hud-icon-btn hud-icon-danger" title="Сдаться">🏳</button>
+        </div>
+      </header>
+
+      <section class="map-stage" id="gameBoard">
+        <div class="map-viewport">
+          <div class="map-board-overlays">
+            <div class="map-zoom-controls map-floaters" aria-label="Масштаб карты">
+              <button type="button" id="mapZoomOut" class="secondary map-zoom-btn" title="Уменьшить" aria-label="Уменьшить">−</button>
+              <span id="mapZoomLabel" class="map-zoom-label">50%</span>
+              <button type="button" id="mapZoomIn" class="secondary map-zoom-btn" title="Увеличить" aria-label="Увеличить">+</button>
+              <button type="button" id="mapZoomFit" class="secondary map-zoom-btn" title="Вместить на экран" aria-label="Вместить на экран">⊡</button>
+            </div>
+          </div>
+
+          <div class="map-scroll" id="mapScroll">
+            <canvas id="gameCanvas" width="5040" height="3632"></canvas>
+          </div>
         </div>
 
-        <h2>Ход</h2>
-        <div id="turnInfo" class="status-line"></div>
-        <button id="endTurnBtn">Закончить ход</button>
-        <button id="resignBtn" class="danger">Сдаться</button>
-      </aside>
-
-      <section class="game-board">
-        <canvas id="gameCanvas" width="5040" height="3632"></canvas>
-        <div class="minimap-wrap">
-          <canvas id="minimapCanvas" width="224" height="160"></canvas>
-          <span class="minimap-label">Миникарта</span>
-        </div>
+        <button type="button" id="endTurnFab" class="end-turn-fab" title="Закончить ход" aria-label="Закончить ход">
+          <span class="end-turn-fab-icon" aria-hidden="true">⏭</span>
+          <span class="end-turn-fab-label">Конец хода</span>
+        </button>
       </section>
 
-      <aside class="panel panel-right">
-        <div id="selectionPanel" class="selection-panel hidden">
-          <div class="selection-header">
-            <h2 id="selectionTitle">Выбрано</h2>
-            <button id="clearSelectionBtn" type="button" class="icon-btn" title="Снять выделение">×</button>
+      <aside class="command-panel cossacks-command-bar" aria-label="Командная панель">
+        <div id="replayControls" class="replay-controls hidden">
+          <h2>Просмотр повтора</h2>
+          <div id="replayMeta" class="replay-meta"></div>
+          <div class="replay-step-info">
+            <span id="replayStepLabel">Шаг 0 / 0</span>
+            <span id="replayTurnLabel">Ход 1</span>
           </div>
-          <div id="selectionInfo" class="selection-info"></div>
-          <div id="selectionActions" class="selection-actions"></div>
+          <div class="replay-buttons">
+            <button type="button" id="replayPrevBtn" class="secondary">← Назад</button>
+            <button type="button" id="replayPlayBtn">▶ Авто</button>
+            <button type="button" id="replayNextBtn" class="secondary">Вперёд →</button>
+          </div>
+          <label for="replayTurnJump">Перейти к ходу</label>
+          <div class="replay-jump-row">
+            <input id="replayTurnJump" type="number" min="1" value="1" />
+            <button type="button" id="replayJumpBtn" class="secondary">Перейти</button>
+          </div>
+          <button type="button" id="exitReplayBtn" class="danger">Выйти из повтора</button>
         </div>
 
-        <h2>Армия</h2>
-        <div id="unitList" class="unit-list"></div>
+        <div class="dock-tabs" role="tablist" aria-label="Панели">
+          <button type="button" class="dock-tab active" data-dock-tab="object" role="tab" aria-selected="true">Объект</button>
+          <button type="button" class="dock-tab" data-dock-tab="army" role="tab" aria-selected="false">Армия</button>
+          <button type="button" class="dock-tab" data-dock-tab="log" role="tab" aria-selected="false">Лог</button>
+        </div>
 
-        <h2 style="margin-top: 16px">Хроника</h2>
-        <div id="gameLog" class="log"></div>
+        <div class="command-sheet cossacks-bar-sheet">
+          <div class="dock-panel dock-panel-object panel-empty" data-dock-panel="object">
+            <div id="selectionPanel" class="selection-panel cossacks-cmd">
+              <div id="selectionPortrait" class="cmd-portrait-slot" aria-hidden="true"></div>
+              <div class="cmd-main">
+                <div class="selection-header">
+                  <h2 id="selectionTitle">Выбрано</h2>
+                  <button id="clearSelectionBtn" type="button" class="icon-btn" title="Снять выделение" aria-label="Снять выделение">×</button>
+                </div>
+                <div id="selectionInfo" class="selection-info cmd-stats"></div>
+                <div id="selectionActions" class="selection-actions cmd-actions"></div>
+                <div class="cossacks-army-strip" aria-label="Армия">
+                  <div id="unitList" class="unit-list"></div>
+                </div>
+              </div>
+            </div>
+            <p id="selectionEmptyHint" class="selection-empty-hint">Выберите юнита или здание на карте.</p>
+          </div>
+          <div class="cossacks-minimap-col" id="minimapWrap">
+            <button type="button" id="minimapToggle" class="minimap-toggle-btn" aria-label="Миникарта" aria-expanded="false">🗺</button>
+            <div id="minimapPopover" class="minimap-popover hidden">
+              <canvas id="minimapCanvas" width="224" height="160"></canvas>
+            </div>
+          </div>
+          <div class="dock-panel dock-panel-log hidden" data-dock-panel="log">
+            <h2 class="panel-section-heading">Хроника</h2>
+            <div id="gameLog" class="log"></div>
+          </div>
+        </div>
       </aside>
+
+      <footer class="bottom-dock" aria-label="Действия">
+        <button type="button" id="endTurnDock" class="dock-end-turn">Закончить ход</button>
+      </footer>
     </main>
 
     <div id="gameOverOverlay" class="game-over hidden" aria-live="polite">
@@ -111,6 +259,7 @@
         <h2 id="gameOverTitle">Партия окончена</h2>
         <p id="gameOverMessage"></p>
         <div class="game-over-actions">
+          <button type="button" id="watchReplayBtn" class="secondary hidden">Смотреть повтор</button>
           <button type="button" id="rematchBtn">Реванш</button>
           <button type="button" id="gameOverLobbyBtn" class="secondary">В лоби</button>
         </div>
@@ -130,6 +279,7 @@
             <ul>
               <li><strong>Классика</strong> — разрушьте вражескую ратушу.</li>
               <li><strong>Золотая лихорадка</strong> — та же цель; акцент на захват золотых шахт.</li>
+              <li><strong>Сражение</strong> — уничтожьте все боевые отряды противника. Старт с готовыми армиями и башнями, без экономики.</li>
               <li><strong>Выживание</strong> — продержитесь 15 ходов против волн или разрушьте ратушу врага.</li>
             </ul>
           </section>
@@ -150,17 +300,24 @@
               <li>Стартовые ресурсы: <strong>120</strong> золота, <strong>60</strong> провизии, <strong>80</strong> древесины.</li>
               <li>У каждого: <strong>ратуша</strong> и <strong>крестьянин</strong> (без стартовых шахт).</li>
               <li>Синие ходят первыми.</li>
+              <li>В режиме <strong>Сражение</strong>: готовые армии и башни на средней карте без воды, без перемирия. Победа — уничтожить все боевые отряды врага (башни не считаются армией).</li>
             </ul>
           </section>
 
           <section>
             <h3>Ход и ресурсы</h3>
             <ul>
-              <li>Игроки ходят по очереди. За ход каждый юнит может <strong>один раз переместиться</strong> и <strong>один раз атаковать</strong> (независимо друг от друга).</li>
+              <li>В лобби можно настроить <strong>время до атаки</strong> (0–6 раундов перемирия), <strong>ресурсы</strong>, <strong>стартовый набор</strong>, <strong>размер карты</strong> и <strong>тип воды</strong>.</li>
+              <li>В перемирие каждый игрок отыгрывает свои ходы <strong>подряд</strong>, без ожидания соперника; после этого ждёт, пока соперник завершит свои.</li>
+              <li>Атаки запрещены, пока оба не завершат все ходы перемирия. Стройте только в своей половине (жёлтая линия).</li>
+              <li>После перемирия — обычные поочерёдные ходы (если мир отключён — сразу).</li>
+              <li>Строить можно только рядом со своими зданиями (в радиусе 2 клеток). <strong>Ратушу</strong> (вторую и далее) можно поставить в любом подходящем месте на суходоле.</li>
+              <li><strong>Башня</strong> стреляет автоматически в конце вашего хода.</li>
+              <li>Игроки ходят по очереди. За ход каждый юнит может <strong>один раз переместиться</strong> и выполнить <strong>ещё одно действие</strong> (атака, «Держать позицию» у войск, стройка/ремонт/работа у крестьян).</li>
               <li>Здание может <strong>нанять одного юнита</strong> за ход.</li>
               <li>Крестьянин может <strong>построить одно здание</strong> за ход.</li>
               <li>В начале своего хода вы получаете: <strong>+8</strong> золота, <strong>+4</strong> провизии, <strong>+4</strong> древесины.</li>
-              <li>Каждая <strong>ферма</strong>, <strong>лесопилка</strong> и <strong>шахта</strong> принимают от <strong>1 до 5 крестьян</strong>.</li>
+              <li>Каждая <strong>ферма</strong>, <strong>лесопилка</strong> и <strong>шахта</strong> принимают крестьян (шахта — до 5). Над зданием на карте — полоска <strong>работников X/Y</strong>.</li>
               <li>Назначить можно кнопкой «Назначить» (крестьянин рядом) или <strong>ходом на клетку здания</strong> — зелёная подсветка.</li>
               <li>Доход за ход: <strong>+2 провизии</strong>, <strong>+2 древесины</strong> или <strong>+2 золота</strong> на каждого назначенного крестьянина.</li>
               <li>Назначенный крестьянин не ходит, пока не снят с работы.</li>
@@ -178,8 +335,15 @@
                 <tr><td>Выбрать юнита</td><td>Клик по юниту на карте или в списке армии</td></tr>
                 <tr><td>Переместить</td><td>Клик по <span class="hl-move">синей</span> подсвеченной клетке</td></tr>
                 <tr><td>Атаковать</td><td>Клик по <span class="hl-attack">красной</span> цели (юнит или здание)</td></tr>
+                <tr><td>Держать позицию</td><td>Войско: кнопка в панели — −50% получаемого и наносимого урона до конца хода или до атаки/хода</td></tr>
                 <tr><td>Нанять войско</td><td>Клик по своей казарме, конюшне или артдвору → выбрать тип → «Нанять»</td></tr>
+                <tr><td>Отряды (казарма)</td><td>Казарма → блок «Отряды» — нанять готовый состав одним действием (Пехотный отряд, Залп, Копья, Штурм после Гранат)</td></tr>
+                <tr><td>Точка сбора</td><td>Ратуша, казарма, конюшня, артдвор → «Установить точку сбора» → клик на карте. Новые юниты идут к ней пунктиром</td></tr>
+                <tr><td>Марш войска</td><td>Выбрать бойца → «Установить цель марша» → клик на исследованной клетке. Юнит идёт каждый ход; путь — пунктиром</td></tr>
+                <tr><td>Метки приказов</td><td>С приказом — стрелка на юните и яркий пунктир; без приказа — слегка приглушён; у зданий найма — флажок или пунктирная рамка</td></tr>
+                <tr><td>Настройки лобби</td><td>Сохраняются в браузере между сессиями</td></tr>
                 <tr><td>Построить здание</td><td>Выбрать крестьянина → тип здания → клик на клетку рядом (шахту — на месторождение ⛏)</td></tr>
+                <tr><td>Проложить дорогу</td><td>Крестьянин → «Дорога» → клик на соседнюю клетку (2 з / 6 др); по дорогам юниты ходят в 2 раза быстрее</td></tr>
                 <tr><td>Починить здание</td><td>Крестьянин рядом с повреждённым своим зданием → «Починить» (5 др + 2 з, +5 HP)</td></tr>
                 <tr><td>Назначить на работу</td><td>Дойти крестьянином до <span class="hl-move">зелёной</span> клетки фермы/лесопилки/шахты, или кнопка «Назначить» рядом (до 5 на здание)</td></tr>
                 <tr><td>Снять с работы</td><td>«Снять» в панели здания или крестьянина — после этого он снова может ходить</td></tr>
@@ -188,6 +352,8 @@
                 <tr><td>Выбрать юнита из армии</td><td>Клавиши <strong>1–9</strong> (по списку армии)</td></tr>
                 <tr><td>Режим стройки</td><td><strong>B</strong> (при выбранном крестьянине)</td></tr>
                 <tr><td>Миникарта</td><td>Клик — прокрутка к участку карты</td></tr>
+                <tr><td>Масштаб карты</td><td>Колёсико мыши или кнопки <strong>+/−</strong> слева на карте</td></tr>
+                <tr><td>Прокрутка карты</td><td>Полосы прокрутки, стрелки клавиатуры, перетаскивание правой или средней кнопкой мыши</td></tr>
               </tbody>
             </table>
           </section>
@@ -203,13 +369,19 @@
           </section>
 
           <section>
-            <h3>Улучшения ратуши</h3>
-            <p>Покупаются один раз за игру в ратуше (тратит действие здания за ход):</p>
+            <h3>Улучшения кузницы</h3>
+            <p>Покупаются один раз за игру в кузнице (тратят действие здания за ход):</p>
             <ul>
-              <li><strong>Улучшенный порох</strong> (80 з / 20 др) — +1 дальность мушкетёров.</li>
-              <li><strong>Кузница</strong> (60 з / 30 др) — +1 HP пикинёров.</li>
-              <li><strong>Конюшня+</strong> (100 з / 40 др) — казаки дешевле на 15 з, открывает драгунов.</li>
-              <li><strong>Гранаты</strong> (90 з / 20 пр) — открывает гренадёров в казарме.</li>
+              <li><strong>Улучшенный порох</strong> (75 з / 15 др) — +1 дальность мушкетёров.</li>
+              <li><strong>Закалённые копья</strong> (55 з / 25 др) — +1 HP пикинёров.</li>
+              <li><strong>Гранаты</strong> (85 з / 15 пр / 5 др) — открывает гренадёров в казарме.</li>
+              <li><strong>Острая сталь</strong> (70 з / 20 др) — +1 атака пехоты.</li>
+              <li><strong>Кавалерийские клинья</strong> (85 з / 15 пр) — +1 атака казаков и драгунов.</li>
+              <li><strong>Укреплённая броня</strong> (80 з / 30 др) — бойцы получают на 1 меньше урона.</li>
+              <li><strong>Шахтёрские кирки</strong> (50 з / 20 др) — +1 золота с работника шахты.</li>
+              <li><strong>Топоры лесорубов</strong> (45 з / 25 др) — +1 древесины с работника лесопилки.</li>
+              <li><strong>Сельские орудия</strong> (40 з / 10 пр / 10 др) — +1 провизии с работника фермы.</li>
+              <li><strong>Конюшня+</strong> (110 з / 45 др) — на конюшне; казаки дешевле, открывает драгунов.</li>
             </ul>
           </section>
 
@@ -222,8 +394,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td>Драгун</td><td>75 / 15</td><td>8</td><td>4</td><td>2</td><td>3</td><td>Конюшня (после Конюшня+)</td></tr>
-                <tr><td>Гренадёр</td><td>55 / 15 / 15</td><td>7</td><td>4</td><td>1</td><td>2</td><td>Казарма (после Гранаты)</td></tr>
+                <tr><td>Драгун</td><td>72 / 18</td><td>9</td><td>5</td><td>2</td><td>3</td><td>Конюшня (после Конюшня+)</td></tr>
+                <tr><td>Гренадёр</td><td>52 / 12 / 12</td><td>8</td><td>5</td><td>1</td><td>2</td><td>Казарма (после Гранаты)</td></tr>
               </tbody>
             </table>
             <p class="help-note">Драгун — стрелковая кавалерия. Гренадёр — осколочный урон по соседним целям (как пушка).</p>
@@ -239,11 +411,11 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td>Мушкетёр</td><td>40 / 10</td><td>8</td><td>4</td><td>3</td><td>2</td><td>Казарма</td></tr>
-                <tr><td>Пикинёр</td><td>30 / 10 / 10</td><td>10</td><td>3</td><td>1</td><td>2</td><td>Казарма</td></tr>
-                <tr><td>Казак</td><td>60 / 20</td><td>9</td><td>5</td><td>1</td><td>4</td><td>Конюшня</td></tr>
-                <tr><td>Пушка</td><td>120 / 0 / 40</td><td>6</td><td>7</td><td>4</td><td>1</td><td>Артдвор</td></tr>
-                <tr><td>Крестьянин</td><td>15 / 5</td><td>4</td><td>1</td><td>1</td><td>2</td><td>Казарма</td></tr>
+                <tr><td>Мушкетёр</td><td>35 / 12</td><td>8</td><td>4</td><td>3</td><td>2</td><td>Казарма</td></tr>
+                <tr><td>Пикинёр</td><td>28 / 10 / 5</td><td>11</td><td>3</td><td>1</td><td>2</td><td>Казарма</td></tr>
+                <tr><td>Казак</td><td>70 / 25</td><td>9</td><td>4</td><td>1</td><td>4</td><td>Конюшня</td></tr>
+                <tr><td>Пушка</td><td>110 / 35</td><td>6</td><td>7</td><td>4</td><td>1</td><td>Артдвор</td></tr>
+                <tr><td>Крестьянин</td><td>18 / 5</td><td>4</td><td>1</td><td>1</td><td>2</td><td>Ратуша</td></tr>
               </tbody>
             </table>
           </section>
@@ -251,10 +423,11 @@
           <section>
             <h3>Бонусы против типов</h3>
             <ul>
-              <li><strong>Пикинёр</strong> бьёт <strong>казака</strong> в 2 раза сильнее; против мушкетёра слабее (×0.75).</li>
-              <li><strong>Казак</strong> бьёт <strong>мушкетёра</strong> в 1.75 раза сильнее; против пикинёра слабее (×0.6).</li>
+              <li><strong>Пикинёр</strong> бьёт <strong>казака и драгуна</strong> в 2 раза сильнее; против мушкетёра слабее (×0.75).</li>
+              <li><strong>Казак</strong> бьёт <strong>мушкетёра</strong> в 1.5 раза сильнее; против пикинёра слабее (×0.6).</li>
+              <li><strong>Драгун</strong> бьёт <strong>мушкетёра</strong> в 1.4 раза сильнее; дальность 2, ход 3.</li>
               <li><strong>Мушкетёр</strong> бьёт <strong>пикинёра</strong> в 1.5 раза сильнее.</li>
-              <li><strong>Пушка</strong> наносит осколочный урон: соседние с целью юниты получают 50% урона.</li>
+              <li><strong>Пушка</strong> и <strong>гренадёр</strong> — осколочный урон: соседи цели получают 50% урона.</li>
             </ul>
           </section>
 
@@ -266,12 +439,13 @@
               </thead>
               <tbody>
                 <tr><td>Ратуша</td><td>—</td><td>30</td><td>Главное здание. Потеря = поражение</td></tr>
-                <tr><td>Казарма</td><td>80 / 40</td><td>20</td><td>Мушкетёры, пикинёры, крестьяне</td></tr>
-                <tr><td>Конюшня</td><td>100 / 50</td><td>18</td><td>Казаки</td></tr>
-                <tr><td>Артдвор</td><td>150 / 80</td><td>18</td><td>Пушки</td></tr>
-                <tr><td>Ферма</td><td>40 / 20</td><td>12</td><td>1–5 крестьян → +2 провизии/ход каждый</td></tr>
-                <tr><td>Лесопилка</td><td>50 / 30</td><td>14</td><td>1–5 крестьян → +2 древесины/ход; у леса</td></tr>
-                <tr><td>Золотая шахта</td><td>40 / 30</td><td>16</td><td>1–5 крестьян → +2 золота/ход каждый; только на месторождении ⛏</td></tr>
+                <tr><td>Казарма</td><td>70 / 35</td><td>20</td><td>Мушкетёры, пикинёры, гренадёры</td></tr>
+                <tr><td>Кузница</td><td>60 / 30</td><td>18</td><td>Улучшения: порох, броня пикинёров, гранаты</td></tr>
+                <tr><td>Конюшня</td><td>95 / 45</td><td>18</td><td>Казаки</td></tr>
+                <tr><td>Артдвор</td><td>130 / 70</td><td>18</td><td>Пушки</td></tr>
+                <tr><td>Ферма</td><td>35 / 15</td><td>12</td><td>1–5 крестьян → +2 провизии/ход каждый</td></tr>
+                <tr><td>Лесопилка</td><td>45 / 25</td><td>14</td><td>1–5 крестьян → +2 древесины/ход; у леса</td></tr>
+                <tr><td>Золотая шахта</td><td>35 / 25</td><td>16</td><td>1–5 крестьян → +4 золота/ход; на месторождении, не обязательно у базы</td></tr>
               </tbody>
             </table>
             <p class="help-note">Новый юнит появляется на клетке рядом с зданием, где наняли. Крестьянин строит на соседней клетке; шахту — прямо на золотом месторождении. Лесопилку можно ставить на лес или рядом с ним (4-соседство).</p>
@@ -292,7 +466,7 @@
             <ul>
               <li>На карте <strong>2–4 золотых месторождения</strong> (золотой маркер ⛏ на холмах и в центре карты).</li>
               <li>Шахту нужно <strong>построить</strong> крестьянином на месторождении (40 з / 30 др), стоя рядом с клеткой ⛏.</li>
-              <li>Назначьте на шахту <strong>1–5 крестьян</strong> — каждый даёт <strong>+2 золота</strong> в начале хода.</li>
+              <li>Назначьте на шахту <strong>1–5 крестьян</strong> — каждый даёт <strong>+4 золота</strong> в начале хода.</li>
               <li>На одном месторождении — одна шахта. Разрушенную шахту можно восстановить на том же месте.</li>
             </ul>
           </section>

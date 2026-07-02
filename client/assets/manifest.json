@@ -13,6 +13,7 @@
   "buildings": {
     "town_center": "Structure/medievalStructure_14.png",
     "barracks": "Structure/medievalStructure_08.png",
+    "smithy": "Structure/medievalStructure_06.png",
     "stable": "Structure/medievalStructure_05.png",
     "artillery_yard": "Structure/medievalStructure_10.png",
     "farm": "Structure/medievalStructure_03.png"

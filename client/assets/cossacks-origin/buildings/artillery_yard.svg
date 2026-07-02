@@ -11,7 +11,7 @@
   <rect x="16" y="16" width="48" height="40" fill="#6e6860" stroke="#4a4540" stroke-width="2"/>
   <polygon points="16,16 40,8 64,16" fill="#5a5550"/>
   <rect x="28" y="36" width="12" height="12" fill="#2a2820"/>
-  <text x="40" y="34" text-anchor="middle" font-size="8" fill="#c9a227" font-family="serif"> </text>
+  <text x="40" y="34" text-anchor="middle" font-size="8" fill="#c9a227" font-family="serif">ï¿½</text>
 
   <!-- forge workshop (NE) -->
   <rect x="112" y="16" width="48" height="40" fill="#6b5038" stroke="#4a3828" stroke-width="2"/>

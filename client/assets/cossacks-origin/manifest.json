@@ -12,7 +12,9 @@
     "farm": "buildings/farm.svg",
     "lumber_mill": "buildings/lumber_mill.svg",
     "gold_mine": "buildings/gold_mine.svg",
-    "bridge": "buildings/bridge.svg"
+    "bridge": "buildings/bridge.svg",
+    "watchtower": "buildings/watchtower.svg",
+    "smithy": "buildings/smithy.svg"
   },
   "units": {
     "musketeer": {

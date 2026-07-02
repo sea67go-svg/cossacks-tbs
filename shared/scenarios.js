@@ -2,6 +2,7 @@ export const SCENARIO_IDS = {
   CLASSIC: 'classic',
   GOLD_RUSH: 'gold_rush',
   SURVIVAL: 'survival',
+  BATTLE: 'battle',
 };
 
 export const SCENARIOS = {
@@ -23,6 +24,12 @@ export const SCENARIOS = {
     turnsToSurvive: 15,
     waveInterval: 3,
   },
+  [SCENARIO_IDS.BATTLE]: {
+    id: SCENARIO_IDS.BATTLE,
+    name: 'Сражение',
+    description:
+      'Уничтожьте всю боевую армию противника. Старт с готовыми отрядами и башнями, без экономики.',
+  },
 };
 
 export function scenarioList() {
@@ -30,5 +37,12 @@ export function scenarioList() {
 }
 
 export function getScenario(id) {
-  return SCENARIOS[id] || SCENARIOS[SCENARIO_IDS.CLASSIC];
+  const resolved = resolveScenarioId(id);
+  return SCENARIOS[resolved || SCENARIO_IDS.CLASSIC];
+}
+
+/** Returns a known scenario id or null for invalid input. */
+export function resolveScenarioId(raw) {
+  const id = String(raw ?? '').trim();
+  return SCENARIOS[id] ? id : null;
 }

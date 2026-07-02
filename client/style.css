@@ -6,10 +6,45 @@
   --muted: #b8a88e;
   --accent: #c9a227;
   --danger: #a63d3d;
+  --scrollbar-track: #15100c;
+  --scrollbar-thumb: #4a3b28;
+  --scrollbar-thumb-hover: #6b5538;
+  --scrollbar-thumb-active: #8a7048;
+  --scrollbar-size: 10px;
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #6b5538 0%, var(--scrollbar-thumb) 45%, #3a2e1f 100%);
+  border: 2px solid var(--scrollbar-track);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--scrollbar-thumb-hover) 0%, #5c4a32 100%);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb-active);
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
 }
 
 body {
@@ -61,48 +96,1045 @@ header p {
   font-size: 0.9rem;
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 300px;
-  gap: 16px;
-  padding: 16px;
+.game-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
   max-width: none;
-  margin: 0 auto;
+  margin: 0;
+  height: calc(100dvh - var(--header-height, 0px));
+  min-height: 0;
+  --dock-tabs-height: 48px;
+  --dock-panel-height: min(28vh, 220px);
+  --dock-end-turn-height: 48px;
+  --touch-min: 44px;
+  --cossacks-bar-height: 200px;
+  --cossacks-panel-width: min(320px, 28vw);
 }
 
-.game-board {
+.game-shell.panel-dock-bottom {
+  display: flex;
+  flex-direction: column;
+}
+
+.game-shell.panel-dock-right {
+  display: grid;
+  grid-template-areas:
+    "hud hud"
+    "map panel";
+  grid-template-rows: auto 1fr;
+  grid-template-columns: 1fr var(--cossacks-panel-width);
+}
+
+.game-shell.panel-dock-left {
+  display: grid;
+  grid-template-areas:
+    "hud hud"
+    "panel map";
+  grid-template-rows: auto 1fr;
+  grid-template-columns: var(--cossacks-panel-width) 1fr;
+}
+
+.game-shell.panel-dock-right .game-hud,
+.game-shell.panel-dock-left .game-hud {
+  grid-area: hud;
+  order: unset;
+}
+
+.game-shell.panel-dock-right .map-stage,
+.game-shell.panel-dock-left .map-stage {
+  grid-area: map;
+  order: unset;
+  flex: unset;
+  min-height: 0;
+}
+
+.game-shell.panel-dock-right .command-panel,
+.game-shell.panel-dock-left .command-panel {
+  grid-area: panel;
+  order: unset;
+  height: 100%;
+  width: 100%;
+  max-height: none;
+  border-top: none;
+}
+
+.game-shell.panel-dock-right .command-panel {
+  border-left: 2px solid #8a7020;
+}
+
+.game-shell.panel-dock-left .command-panel {
+  border-right: 2px solid #8a7020;
+}
+
+.game-shell.panel-dock-right .cossacks-bar-sheet,
+.game-shell.panel-dock-left .cossacks-bar-sheet {
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: unset;
+}
+
+.game-shell.panel-dock-right .dock-panel-object,
+.game-shell.panel-dock-left .dock-panel-object {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: none;
+}
+
+.game-shell.panel-dock-right .cossacks-minimap-col,
+.game-shell.panel-dock-left .cossacks-minimap-col {
+  flex-shrink: 0;
+  border-left: none;
+  border-top: 2px solid var(--border);
+}
+
+.game-shell.panel-dock-bottom .command-panel {
+  border-top: 2px solid #8a7020;
+}
+
+body.game-active {
+  --header-height: 0px;
+  overflow: hidden;
+}
+
+body.game-active > header {
+  display: none;
+}
+
+body.game-active .game-shell {
+  height: 100dvh;
+}
+
+.game-shell.my-turn .game-hud {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+
+.panel-section-heading {
+  display: none;
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  color: var(--accent);
+}
+
+.game-hud {
+  order: 0;
+  flex-shrink: 0;
+}
+
+.map-stage {
+  order: 1;
   position: relative;
-  overflow: auto;
-  max-height: calc(100vh - 90px);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.map-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.game-hud {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  padding: 3px 10px;
+  padding-top: max(3px, env(safe-area-inset-top));
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
+  background:
+    linear-gradient(180deg, rgba(74, 58, 40, 0.95) 0%, rgba(42, 33, 24, 0.98) 100%);
+  border-bottom: 2px solid #8a7020;
+  min-height: 30px;
+}
+
+.game-hud .resource-icon {
+  display: none;
+}
+
+.game-hud .resource-label {
+  display: inline;
+  font-size: 0.72rem;
+  color: #c9b070;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.resources-bar .resource,
+.population-line {
+  flex: 0 0 auto;
+  gap: 5px;
+  padding: 0 10px;
+  margin: 0;
+  border: none;
+  border-right: 1px solid rgba(138, 112, 32, 0.45);
+  border-radius: 0;
+  background: transparent;
+}
+
+.resources-bar .resource strong,
+.population-line strong {
+  color: #f0e6d2;
+  font-size: 0.88rem;
+}
+
+.hud-menu-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.hud-dock-wrap {
+  position: relative;
+}
+
+.hud-dock-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 120px;
+  padding: 4px;
+  background: rgba(26, 20, 16, 0.98);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.hud-dock-menu button {
+  margin: 0;
+  width: 100%;
+  padding: 8px 10px;
+  min-height: 32px;
+  font-size: 0.8rem;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.hud-dock-menu button:hover {
+  background: #2f261d;
+  border-color: var(--border);
+}
+
+.hud-dock-menu button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.hud-icon-btn {
+  margin: 0;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  font-size: 0.82rem;
+  line-height: 1;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: #2a2118;
+}
+
+.hud-icon-btn.hud-icon-primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.hud-icon-btn.hud-icon-danger {
+  border-color: #6a3030;
+  background: #2a1818;
+  color: #d8a0a0;
+  font-size: 0.72rem;
+}
+
+.game-shell.my-turn .hud-icon-btn.hud-icon-primary:not(:disabled) {
+  animation: fab-pulse 2s ease-in-out infinite;
+}
+
+.hud-turn-actions {
+  display: none;
+}
+
+.game-hud .population-line {
+  margin-bottom: 0;
+}
+
+.command-panel {
+  order: 2;
+  flex: 0 0 auto;
+  height: var(--cossacks-bar-height);
+  display: flex;
+  flex-direction: column;
+  background:
+    linear-gradient(180deg, rgba(58, 45, 31, 0.5) 0%, rgba(26, 20, 16, 0.98) 100%),
+    var(--panel);
+  border-top: 2px solid #8a7020;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cossacks-bar-sheet {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 188px);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.cossacks-minimap-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  background: rgba(15, 12, 10, 0.85);
+  border-left: 2px solid var(--border);
+}
+
+.cossacks-minimap-col .minimap-toggle-btn {
+  display: none;
+}
+
+.cossacks-minimap-col .minimap-popover {
+  position: static;
+  display: block !important;
+  width: 100%;
+  max-width: 176px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.cossacks-minimap-col .minimap-popover #minimapCanvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border);
+}
+
+.dock-panel-object {
+  padding: 6px 10px;
+  border-right: 2px solid var(--border);
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.cossacks-army-strip {
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(138, 112, 32, 0.35);
+}
+
+.cossacks-army-strip .unit-list {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  gap: 4px;
+  max-height: 56px;
+  padding-bottom: 2px;
+}
+
+.cossacks-army-strip .unit-card {
+  flex: 0 0 auto;
+}
+
+.dock-panel-log.log-popover-open {
+  position: fixed;
+  z-index: 20;
+  width: min(360px, 92vw);
+  max-height: 240px;
+  padding: 10px;
+  background: rgba(26, 20, 16, 0.98);
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.panel-dock-bottom .dock-panel-log.log-popover-open {
+  right: 12px;
+  bottom: calc(var(--cossacks-bar-height) + 12px);
+}
+
+.panel-dock-right .dock-panel-log.log-popover-open {
+  right: 12px;
+  bottom: 12px;
+}
+
+.panel-dock-left .dock-panel-log.log-popover-open {
+  left: 12px;
+  bottom: 12px;
+}
+
+.dock-panel-log.log-popover-open .panel-section-heading {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.dock-panel-log.log-popover-open .log {
+  max-height: 190px;
+}
+
+.command-panel-head {
+  display: none;
+}
+
+.map-minimap-float {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 7;
+  pointer-events: none;
+}
+
+.map-minimap-float > * {
+  pointer-events: auto;
+}
+
+.command-sheet {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0;
+}
+
+.dock-panel-object .cossacks-cmd {
+  flex: 1;
+  min-height: 0;
+}
+
+.dock-panel-object .cmd-main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dock-panel-object .cmd-actions {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dock-panel-object.panel-empty #selectionPanel {
+  display: none;
+}
+
+.dock-panel-object:not(.panel-empty) .selection-empty-hint {
+  display: none;
+}
+
+.resources-bar {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.resources-bar .resource,
+.population-line {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 6px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.resource-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.resource-label {
+  display: none;
+  font-size: 0.65rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.resources-bar .resource strong,
+.population-line strong {
+  display: inline;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-hud .resources-bar .resource,
+.game-hud .resources-bar .population-line {
+  padding: 0 10px;
+  border: none;
+  border-right: 1px solid rgba(138, 112, 32, 0.45);
+  border-radius: 0;
+  background: transparent;
+}
+
+.game-hud .resources-bar .resource strong,
+.game-hud .resources-bar .population-line strong {
+  font-size: 0.88rem;
+  color: #f0e6d2;
+}
+
+.turn-info {
+  flex: 1 1 auto;
+  margin-top: 0;
+  margin-left: auto;
+  font-size: 0.75rem;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.hud-turn-actions {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+}
+
+.hud-turn-actions .hud-action-btn {
+  margin: 0;
+  width: auto;
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 0.76rem;
+  line-height: 1.1;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.hud-turn-actions .hud-action-primary {
+  border-color: var(--accent);
+}
+
+.hud-turn-actions .hud-action-danger {
+  padding: 5px 8px;
+  border-color: var(--danger);
+  background: #3a1818;
+  color: #e8c8c8;
+}
+
+.game-shell.my-turn .hud-turn-actions .hud-action-primary:not(:disabled) {
+  animation: fab-pulse 2s ease-in-out infinite;
+}
+
+.turn-actions-bar {
+  display: none;
+}
+
+.bottom-dock {
+  order: 3;
+  flex-shrink: 0;
+  background: rgba(26, 20, 16, 0.98);
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.dock-panel.hidden {
+  display: none !important;
+}
+
+.dock-expand-handle {
+  width: 36px;
+  height: 4px;
+  margin: 4px auto 0;
+  border-radius: 999px;
+  background: rgba(184, 168, 142, 0.35);
+}
+
+.dock-end-turn {
+  flex-shrink: 0;
+  width: calc(100% - 16px);
+  margin: 6px 8px 8px;
+  min-height: var(--dock-end-turn-height);
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  font-weight: bold;
   border-radius: 8px;
+  border: 2px solid var(--accent);
+  background: rgba(42, 33, 24, 0.98);
+}
+
+.dock-end-turn:disabled {
+  opacity: 0.45;
+  border-color: var(--border);
+}
+
+.game-shell.my-turn .dock-end-turn:not(:disabled) {
+  animation: fab-pulse 2s ease-in-out infinite;
+}
+
+.dock-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px 0;
+  flex-shrink: 0;
+}
+
+.dock-tab {
+  flex: 1;
+  margin: 0;
+  min-height: var(--touch-min);
+  padding: 8px 10px;
+  font-size: 0.88rem;
+  border-radius: 8px 8px 0 0;
+  background: #1f1812;
+  border: 1px solid var(--border);
+  border-bottom: none;
+}
+
+.dock-tab.active {
+  background: var(--panel);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.selection-empty-hint {
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.dock-panel-object.panel-empty .selection-empty-hint {
+  grid-column: 1 / -1;
+}
+
+.selection-panel {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+@media (max-width: 1023px) and (orientation: portrait) {
+  .game-shell.panel-dock-right,
+  .game-shell.panel-dock-left {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .game-shell.panel-dock-right .map-stage,
+  .game-shell.panel-dock-left .map-stage {
+    flex: 1 1 auto;
+    order: 1;
+  }
+
+  .game-shell.panel-dock-right .command-panel,
+  .game-shell.panel-dock-left .command-panel {
+    order: 2;
+    height: auto;
+    max-height: calc(var(--dock-tabs-height) + var(--dock-panel-height));
+    border-left: none;
+    border-right: none;
+    border-top: 2px solid #8a7020;
+  }
+
+  .game-shell.panel-dock-right .cossacks-bar-sheet,
+  .game-shell.panel-dock-left .cossacks-bar-sheet {
+    display: block;
+    grid-template-columns: none;
+  }
+
+  .game-shell.panel-dock-right .dock-panel-object,
+  .game-shell.panel-dock-left .dock-panel-object {
+    overflow: visible;
+  }
+
+  .end-turn-fab {
+    display: none !important;
+  }
+
+  .command-panel {
+    height: auto;
+    max-height: calc(var(--dock-tabs-height) + var(--dock-panel-height));
+  }
+
+  .cossacks-bar-sheet {
+    display: block;
+    grid-template-columns: none;
+  }
+
+  .cossacks-minimap-col {
+    position: fixed;
+    z-index: 14;
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(
+      var(--dock-tabs-height) + var(--dock-panel-height) + var(--dock-end-turn-height) + 10px
+    );
+    width: auto;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    border: none;
+    pointer-events: none;
+  }
+
+  .cossacks-minimap-col .minimap-toggle-btn {
+    display: block;
+    pointer-events: auto;
+  }
+
+  .cossacks-minimap-col .minimap-popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(var(--touch-min) + 8px);
+    width: min(42vw, 200px);
+    padding: 8px;
+    background: rgba(26, 20, 16, 0.96);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+
+  .cossacks-minimap-col .minimap-popover.hidden {
+    display: none !important;
+  }
+
+  .dock-panel-object {
+    border-right: none;
+  }
+
+  .dock-panel-object .selection-info {
+    margin-top: 6px;
+    padding: 8px;
+    font-size: 0.85rem;
+  }
+
+  .dock-panel-object .selection-header h2 {
+    font-size: 0.95rem;
+  }
+
+  .dock-panel-object .selection-actions,
+  .dock-panel-object .cmd-actions {
+    max-height: min(22vh, 200px);
+    overflow-y: auto;
+  }
+
+  .dock-panel-object.army-tab-active .selection-empty-hint {
+    display: none;
+  }
+
+  .dock-panel-object.army-tab-active .cossacks-cmd > .cmd-portrait-slot,
+  .dock-panel-object.army-tab-active .cmd-main > .selection-header,
+  .dock-panel-object.army-tab-active .cmd-main > .cmd-stats,
+  .dock-panel-object.army-tab-active .cmd-main > .cmd-actions {
+    display: none;
+  }
+
+  .dock-panel-object.army-tab-active .cossacks-army-strip {
+    flex: 1;
+    margin-top: 0;
+    padding-top: 8px;
+    border-top: none;
+  }
+
+  .dock-panel-object.army-tab-active .cossacks-army-strip .unit-list {
+    flex-wrap: wrap;
+    overflow-y: auto;
+    max-height: none;
+  }
+
+  .map-floaters {
+    top: max(10px, env(safe-area-inset-top));
+  }
+
+  .map-viewport,
+  .map-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.end-turn-fab {
+  display: none;
+}
+
+@keyframes fab-pulse {
+  0%,
+  100% {
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+  50% {
+    box-shadow: 0 4px 20px rgba(201, 162, 39, 0.45);
+  }
 }
 
 .minimap-wrap {
+  position: relative;
+  margin: 0;
+  padding: 0;
+}
+
+.minimap-wrap > * {
+  pointer-events: auto;
+}
+
+.minimap-toggle-btn {
+  margin: 0;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.25rem;
+  line-height: 1;
+  border: 2px solid var(--border);
+  background: rgba(26, 20, 16, 0.92);
+  backdrop-filter: blur(8px);
+}
+
+.minimap-popover {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
-  background: rgba(26, 20, 16, 0.85);
+  right: 0;
+  bottom: calc(var(--touch-min) + 8px);
+  width: min(42vw, 200px);
+  padding: 8px;
+  background: rgba(26, 20, 16, 0.96);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px;
-  z-index: 5;
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
 }
 
-#minimapCanvas {
-  display: block;
-  cursor: crosshair;
-  image-rendering: pixelated;
+.minimap-popover #minimapCanvas {
+  width: 100%;
+  height: auto;
 }
 
-.minimap-label {
-  display: block;
+.map-floaters,
+.map-zoom-controls {
+  position: absolute;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.map-floaters {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(26, 20, 16, 0.88);
+  backdrop-filter: blur(8px);
+}
+
+.map-zoom-label {
+  min-width: 3.2rem;
   text-align: center;
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   color: var(--muted);
-  margin-top: 4px;
+}
+
+.map-zoom-btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#gameCanvas {
+  display: block;
+  min-width: 0;
+  width: auto;
+  border: none;
+  border-radius: 0;
+  background: #0f120f;
+  cursor: crosshair;
+}
+
+/* Landscape / tablet */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .command-panel {
+    height: min(200px, 32vh);
+  }
+
+  .cossacks-bar-sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 160px);
+  }
+
+  .dock-tabs,
+  .dock-expand-handle,
+  .bottom-dock,
+  .end-turn-fab {
+    display: none !important;
+  }
+
+  .dock-panel-object .cossacks-cmd {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+
+  .cossacks-minimap-col .minimap-popover {
+    max-width: 148px;
+  }
+
+  .cossacks-minimap-col .minimap-popover,
+  .cossacks-minimap-col .minimap-popover.hidden {
+    display: block !important;
+  }
+
+  .map-viewport,
+  .map-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+/* Desktop */
+@media (min-width: 1024px) {
+  .dock-tabs,
+  .dock-expand-handle,
+  .bottom-dock,
+  .end-turn-fab {
+    display: none !important;
+  }
+
+  .dock-panel-object .selection-header h2 {
+    display: none;
+  }
+
+  .dock-panel-object .cossacks-cmd {
+    grid-template-columns: 80px minmax(0, 1fr);
+    align-items: stretch;
+    height: 100%;
+  }
+
+  .game-shell.panel-dock-right .cossacks-army-strip .unit-list,
+  .game-shell.panel-dock-left .cossacks-army-strip .unit-list {
+    max-height: 72px;
+  }
+
+  .turn-info {
+    font-size: 0.76rem;
+  }
+
+  .cossacks-minimap-col .minimap-popover,
+  .cossacks-minimap-col .minimap-popover.hidden {
+    display: block !important;
+  }
+
+  #gameCanvas {
+    min-width: 960px;
+  }
+}
+
+.map-scroll {
+  overflow: auto;
+  width: 100%;
+  height: 100%;
+  scrollbar-color: #6b5538 var(--scrollbar-track);
+}
+
+.map-scroll::-webkit-scrollbar-track {
+  background: #0f0c0a;
+  box-shadow: inset 0 0 0 1px rgba(92, 74, 50, 0.35);
+}
+
+.map-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #7a6344 0%, #5c4a32 50%, #3d3122 100%);
+  border-color: #0f0c0a;
+}
+
+.map-scroll.is-panning {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.map-board-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.map-board-overlays .map-zoom-controls {
+  pointer-events: auto;
 }
 
 .scenario-desc {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 4px 0 12px;
+  line-height: 1.35;
+}
+
+.nation-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.nation-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--nation-color, var(--accent));
+  background: #1f1812;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.nation-card:hover {
+  border-color: var(--accent);
+}
+
+.nation-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.nation-card-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.nation-card-tag {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.25;
+}
+
+.nation-desc {
   font-size: 0.85rem;
   color: var(--muted);
   margin: 4px 0 12px;
@@ -113,9 +1145,8 @@ header p {
   margin-bottom: 4px;
 }
 
-.panel-right {
-  max-height: calc(100vh - 90px);
-  overflow-y: auto;
+.command-panel {
+  max-height: none;
 }
 
 .panel {
@@ -132,8 +1163,12 @@ header p {
 }
 
 .lobby {
-  max-width: 480px;
+  max-width: 960px;
   margin: 48px auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  padding: 0 16px;
 }
 
 .lobby .panel {
@@ -197,16 +1232,6 @@ button.danger {
   display: none !important;
 }
 
-#gameCanvas {
-  display: block;
-  width: 100%;
-  min-width: 960px;
-  border: 2px solid var(--border);
-  border-radius: 8px;
-  background: #0f120f;
-  cursor: crosshair;
-}
-
 .resources {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -242,27 +1267,53 @@ button.danger {
 
 .unit-list {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 180px;
-  overflow-y: auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: none;
+  overflow: visible;
 }
 
 .unit-card {
-  padding: 8px;
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  padding: 2px;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: #1f1812;
+  border-radius: 3px;
+  background: #1a1410;
   cursor: pointer;
 }
 
 .unit-card.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.unit-card small {
+.unit-card-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.unit-card-hp {
+  position: absolute;
+  left: 2px;
+  bottom: 1px;
+  font-size: 0.62rem;
+  font-weight: bold;
+  color: #8fd48f;
+  text-shadow: 0 1px 2px #000;
+}
+
+.unit-card-hotkey {
+  position: absolute;
+  top: 1px;
+  left: 3px;
+  font-size: 0.58rem;
   color: var(--muted);
+  z-index: 1;
 }
 
 .unit-card kbd {
@@ -295,6 +1346,162 @@ button.danger {
   margin-bottom: 16px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+
+.cossacks-cmd {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px 12px;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+  align-items: start;
+}
+
+.cmd-portrait-slot:empty {
+  display: none;
+}
+
+.cossacks-cmd:has(.cmd-portrait-slot:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cmd-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmd-portrait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: #1a1410;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+}
+
+.cmd-portrait-img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  image-rendering: auto;
+}
+
+.cmd-portrait-name {
+  font-size: 0.72rem;
+  color: var(--accent);
+  text-align: center;
+  line-height: 1.15;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-portrait-sub {
+  font-size: 0.65rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.cmd-portrait-hp {
+  font-size: 0.78rem;
+  font-weight: bold;
+  color: #8fd48f;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmd-stats-line {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.cmd-section {
+  margin-top: 2px;
+}
+
+.cmd-section-label {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.cmd-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 48px));
+  gap: 4px;
+}
+
+.cmd-icon-btn {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid #4a3828;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #2f261d 0%, #1a1410 100%);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.cmd-icon-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  filter: brightness(1.1);
+}
+
+.cmd-icon-btn.active-mode {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 8px rgba(201, 162, 39, 0.35);
+}
+
+.cmd-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cmd-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.cmd-icon-cost {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-size: 0.62rem;
+  font-weight: bold;
+  color: var(--accent);
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmd-actions {
+  margin-top: 0;
+  gap: 4px;
+}
+
+.cmd-actions .action-hint {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+}
+
+.selection-info.cmd-stats {
+  margin-top: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 0.75rem;
 }
 
 .selection-header {
@@ -369,10 +1576,30 @@ button.danger {
   margin: 0;
 }
 
+.upgrade-category {
+  margin: 10px 0 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #c9a227;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .action-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.action-btn.rally-btn {
+  border-color: #7eb86a;
+  background: #243020;
+  width: 100%;
+}
+
+.action-btn.rally-btn.active-mode {
+  border-color: var(--accent);
+  background: #3d3218;
 }
 
 .action-btn {
@@ -390,6 +1617,16 @@ button.danger {
 .action-btn.attack-btn {
   border-color: #c45a5a;
   background: #3d2424;
+}
+
+.action-btn.road-btn {
+  border-color: #8b7355;
+  background: #3a3020;
+}
+
+.action-btn.defend-btn {
+  border-color: #6a8fd4;
+  background: #243040;
 }
 
 .action-btn.build-btn {
@@ -428,10 +1665,8 @@ button.danger {
   color: #7eb86a;
 }
 
-@media (max-width: 1100px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
+.march-hint {
+  color: #7eb8e8;
 }
 
 .help-dialog {
@@ -617,9 +1852,32 @@ button.danger {
   text-align: center;
 }
 
-.disconnect-notice {
-  color: #ffb347;
-  font-weight: normal;
+.turn-peace {
+  color: #ffd666;
+  font-weight: 600;
+}
+
+.peace-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #d4b86a;
+  font-weight: 600;
+}
+
+.peace-hourglass {
+  display: inline-block;
+  animation: peace-hourglass-flip 2.4s ease-in-out infinite;
+}
+
+@keyframes peace-hourglass-flip {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(180deg);
+  }
 }
 
 .game-over {
@@ -665,5 +1923,116 @@ button.danger {
   margin: 0;
   width: auto;
   min-width: 140px;
+}
+
+.replay-hint {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 0 0 12px;
+}
+
+.replay-list {
+  margin: 12px 0;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.replay-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(92, 74, 50, 0.45);
+  cursor: pointer;
+}
+
+.replay-item:last-child {
+  border-bottom: none;
+}
+
+.replay-item:hover,
+.replay-item.selected {
+  background: rgba(201, 162, 39, 0.12);
+}
+
+.replay-item.selected {
+  border-left: 3px solid var(--accent);
+}
+
+.replay-item-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.replay-item-meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.replay-empty {
+  padding: 16px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.replay-launch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.replay-controls {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.replay-meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+
+.replay-step-info {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+}
+
+.replay-buttons {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.replay-buttons button {
+  flex: 1;
+  margin: 0;
+}
+
+.replay-jump-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.replay-jump-row input {
+  flex: 1;
+}
+
+.replay-jump-row button {
+  width: auto;
+  margin: 0;
+  min-width: 90px;
+}
+
+.replay-mode .hud-icon-btn.hud-icon-primary,
+.replay-mode .hud-icon-btn.hud-icon-danger,
+.replay-mode #endTurnBtn,
+.replay-mode #resignBtn {
+  opacity: 0.45;
+  pointer-events: none;
 }
 

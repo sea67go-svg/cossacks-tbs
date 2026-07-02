@@ -1,19 +1,33 @@
 import express from 'express';
 import http from 'http';
 import path from 'path';
+import { existsSync, mkdirSync } from 'fs';
+import { readFile, readdir, writeFile } from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { createInitialState, applyAction, publicState } from '../shared/game.js';
+import { isActivePlayer, isPeacePeriod } from '../shared/peace.js';
 import { syncWorkerAssignments } from '../shared/buildings.js';
-import { runAiTurn, AI_PLAYER } from '../shared/ai.js';
-import { SCENARIO_IDS } from '../shared/scenarios.js';
+import { pickAiAction, AI_PLAYER } from '../shared/ai.js';
+import { aiActionPaceMs, isActionVisibleToViewer } from '../shared/aiPacing.js';
+import { normalizeNationId, randomNationId, getNation, pickCommanderName } from '../shared/nations.js';
+import { SCENARIO_IDS, resolveScenarioId } from '../shared/scenarios.js';
+import { normalizeGameSettings, gameSettingsSummary } from '../shared/gameSettings.js';
+import {
+  appendReplayAction,
+  createReplayRecord,
+  finalizeReplay,
+  replaySummary,
+} from '../shared/replay.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPLAYS_DIR = path.join(__dirname, '../replays');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
 const AI_ACTION_DELAY_MS = 450;
-const DISCONNECT_FORFEIT_MS = Number(process.env.DISCONNECT_FORFEIT_MS) || 90_000;
+const AI_INVISIBLE_BATCH_MAX = 12;
+const AI_TURN_END_PAUSE_MS = 320;
 
 const app = express();
 const server = http.createServer(app);
@@ -26,6 +40,73 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, rooms: rooms.size });
 });
 
+function ensureReplaysDir() {
+  if (!existsSync(REPLAYS_DIR)) mkdirSync(REPLAYS_DIR, { recursive: true });
+}
+
+async function saveReplayToDisk(replay) {
+  if (!replay || replay.saved || replay.actions.length === 0) return null;
+  ensureReplaysDir();
+  const id =
+    replay.id ||
+    `${Date.now()}_${replay.roomCode}_${Math.random().toString(36).slice(2, 8)}`;
+  replay.id = id;
+  replay.saved = true;
+  const filePath = path.join(REPLAYS_DIR, `${id}.json`);
+  await writeFile(filePath, JSON.stringify(replay, null, 2), 'utf8');
+  return id;
+}
+
+async function listReplaysFromDisk() {
+  ensureReplaysDir();
+  const files = await readdir(REPLAYS_DIR);
+  const summaries = [];
+  for (const file of files) {
+    if (!file.endsWith('.json')) continue;
+    try {
+      const raw = await readFile(path.join(REPLAYS_DIR, file), 'utf8');
+      const replay = JSON.parse(raw);
+      if (replay.id) summaries.push(replaySummary(replay));
+    } catch {
+      /* skip corrupt files */
+    }
+  }
+  summaries.sort((a, b) =>
+    String(b.endedAt || b.startedAt).localeCompare(String(a.endedAt || a.startedAt)),
+  );
+  return summaries;
+}
+
+async function loadReplayFromDisk(id) {
+  ensureReplaysDir();
+  const filePath = path.join(REPLAYS_DIR, `${id}.json`);
+  if (!existsSync(filePath)) return null;
+  const raw = await readFile(filePath, 'utf8');
+  return JSON.parse(raw);
+}
+
+app.get('/api/replays', async (_req, res) => {
+  try {
+    const replays = await listReplaysFromDisk();
+    res.json({ replays });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to list replays' });
+  }
+});
+
+app.get('/api/replays/:id', async (req, res) => {
+  try {
+    const replay = await loadReplayFromDisk(req.params.id);
+    if (!replay) {
+      res.status(404).json({ error: 'Replay not found' });
+      return;
+    }
+    res.json({ replay });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load replay' });
+  }
+});
+
 const rooms = new Map();
 
 function makeSessionToken() {
@@ -36,7 +117,7 @@ function makeRoomCode() {
   return Math.random().toString(36).slice(2, 6).toUpperCase();
 }
 
-function attachPlayerToSlot(room, slotIndex, ws, { name, ready = false } = {}) {
+function attachPlayerToSlot(room, slotIndex, ws, { name, ready = false, nationId } = {}) {
   const playerId = slotIndex === 0 ? 'p1' : 'p2';
   const existing = room.slots[slotIndex];
   const sessionToken = existing?.sessionToken || makeSessionToken();
@@ -49,10 +130,7 @@ function attachPlayerToSlot(room, slotIndex, ws, { name, ready = false } = {}) {
     }
   }
 
-  if (existing?.forfeitTimer) {
-    clearTimeout(existing.forfeitTimer);
-    existing.forfeitTimer = null;
-  }
+  if (!room.nations) room.nations = {};
 
   room.slots[slotIndex] = {
     ws,
@@ -60,8 +138,9 @@ function attachPlayerToSlot(room, slotIndex, ws, { name, ready = false } = {}) {
     name: name || existing?.name || (playerId === 'p1' ? 'Синие' : 'Красные'),
     ready: ready || Boolean(existing?.ready),
     sessionToken,
-    forfeitTimer: null,
+    nationId: normalizeNationId(nationId || existing?.nationId || room.nations[playerId]),
   };
+  room.nations[playerId] = room.slots[slotIndex].nationId;
 
   ws.meta.roomCode = room.code;
   ws.meta.slot = slotIndex;
@@ -117,16 +196,28 @@ function pushState(room) {
 }
 
 function roomSummary(room) {
+  const settingsSummary = room.gameSettings
+    ? gameSettingsSummary(room.gameSettings)
+    : null;
   return {
     code: room.code,
     aiMode: Boolean(room.aiPlayer),
     scenario: room.scenario || SCENARIO_IDS.CLASSIC,
-    players: room.slots.map((s, i) => ({
-      slot: i,
-      name: s?.name || (room.aiPlayer && i === 1 ? 'Компьютер' : null),
-      ready: room.aiPlayer ? Boolean(s?.ready) || i === 1 : Boolean(s?.ready),
-      connected: room.aiPlayer ? i === 0 || Boolean(s?.ws) : Boolean(s?.ws),
-    })),
+    gameSettings: room.gameSettings || null,
+    settingsSummary,
+    players: room.slots.map((s, i) => {
+      const playerId = i === 0 ? 'p1' : 'p2';
+      const nationId = s?.nationId || room.nations?.[playerId];
+      const nation = nationId ? getNation(nationId) : null;
+      return {
+        slot: i,
+        name: s?.name || (room.aiPlayer && i === 1 ? 'Компьютер' : null),
+        ready: room.aiPlayer ? Boolean(s?.ready) || i === 1 : Boolean(s?.ready),
+        connected: room.aiPlayer ? i === 0 || Boolean(s?.ws) : Boolean(s?.ws),
+        nationId: nation?.id || null,
+        nationName: nation?.name || null,
+      };
+    }),
     started: room.started,
   };
 }
@@ -138,13 +229,57 @@ function clearAiTimer(room) {
   }
 }
 
+function initRoomReplay(room) {
+  if (!room.state) return;
+  room.replay = createReplayRecord(room, room.state);
+}
+
+async function persistRoomReplay(room, endReason) {
+  if (!room.replay || room.replay.saved) return null;
+  if (room.state?.winner) {
+    finalizeReplay(room.replay, room.state.winner, endReason || room.state.log?.slice(-1)[0] || null);
+  }
+  return saveReplayToDisk(room.replay);
+}
+
+function logRoomAction(room, playerId, action) {
+  if (!room.replay || !room.state) return;
+  appendReplayAction(room.replay, playerId, action, room.state);
+}
+
+function applyRoomAction(room, playerId, action) {
+  const result = applyAction(room.state, playerId, action);
+  if (!result.ok) return result;
+  room.state = result.state;
+  logRoomAction(room, playerId, action);
+  return result;
+}
+
+function parseScenario(raw) {
+  const id = resolveScenarioId(raw) || resolveScenarioId(SCENARIO_IDS.CLASSIC);
+  return id;
+}
+
 function startGame(room) {
-  const scenario = room.scenario || SCENARIO_IDS.CLASSIC;
+  const scenario = parseScenario(room.scenario);
+  room.scenario = scenario;
   const seed = room.mapSeed ?? Math.floor(Math.random() * 100000);
-  room.state = createInitialState(seed, scenario, { vsAi: Boolean(room.aiPlayer) });
-  room.state.players.p1.name = room.slots[0]?.name || 'Синие';
-  room.state.players.p2.name = room.aiPlayer ? 'Компьютер' : room.slots[1]?.name || 'Красные';
+  const gameSettings = normalizeGameSettings(room.gameSettings);
+  room.gameSettings = gameSettings;
+  room.state = createInitialState(seed, scenario, {
+    vsAi: Boolean(room.aiPlayer),
+    gameSettings,
+    nations: room.nations,
+    playerNames: {
+      p1: room.slots[0]?.name,
+      p2: room.aiPlayer
+        ? room.slots[1]?.name || pickCommanderName(room.nations?.p2)
+        : room.slots[1]?.name,
+    },
+  });
+  room.gameSettings = room.state.gameSettings;
   room.started = true;
+  initRoomReplay(room);
   broadcastRoom(room, 'start', {
     message: room.aiPlayer ? 'Бой против компьютера!' : 'Бой начался!',
   });
@@ -152,63 +287,54 @@ function startGame(room) {
   scheduleAiTurn(room);
 }
 
-function rematchGame(room) {
+async function rematchGame(room) {
   if (!room.state?.winner) return false;
+  await persistRoomReplay(room, 'Реванш — архив предыдущей партии');
   clearAiTimer(room);
   room.mapSeed = Math.floor(Math.random() * 100000);
-  room.state = createInitialState(room.mapSeed, room.scenario || SCENARIO_IDS.CLASSIC, {
+  const scenario = parseScenario(room.scenario);
+  room.scenario = scenario;
+  const gameSettings = normalizeGameSettings(room.gameSettings);
+  room.state = createInitialState(room.mapSeed, scenario, {
     vsAi: Boolean(room.aiPlayer),
+    gameSettings,
+    nations: room.nations,
+    playerNames: {
+      p1: room.slots[0]?.name,
+      p2: room.aiPlayer
+        ? room.slots[1]?.name || pickCommanderName(room.nations?.p2)
+        : room.slots[1]?.name,
+    },
   });
-  room.state.players.p1.name = room.slots[0]?.name || 'Синие';
-  room.state.players.p2.name = room.aiPlayer ? 'Компьютер' : room.slots[1]?.name || 'Красные';
+  room.gameSettings = room.state.gameSettings;
   room.started = true;
+  initRoomReplay(room);
   broadcastRoom(room, 'start', { message: 'Реванш!', rematch: true });
   pushState(room);
   scheduleAiTurn(room);
   return true;
 }
 
-function declareWinner(room, winnerId, reason) {
+async function declareWinner(room, winnerId, reason) {
   if (!room.state || room.state.winner) return;
   room.state.winner = winnerId;
   room.state.log.push(reason);
   clearAiTimer(room);
-  for (const slot of room.slots) {
-    if (slot?.forfeitTimer) {
-      clearTimeout(slot.forfeitTimer);
-      slot.forfeitTimer = null;
-    }
-  }
+  await persistRoomReplay(room, reason);
   pushState(room);
 }
 
-function scheduleDisconnectForfeit(room, slotIndex) {
+function notifyOpponentDisconnected(room, slotIndex) {
   const slot = room.slots[slotIndex];
   if (!slot || room.aiPlayer || !room.started || room.state?.winner) return;
 
-  if (slot.forfeitTimer) clearTimeout(slot.forfeitTimer);
-
   broadcastRoom(room, 'opponent_disconnected', {
-    message: `${slot.name} отключился. Победа через ${Math.round(DISCONNECT_FORFEIT_MS / 1000)} с, если не вернётся.`,
+    message: `${slot.name} отключился. Ожидание возвращения — время на ход не ограничено.`,
     slot: slotIndex,
-    deadlineMs: DISCONNECT_FORFEIT_MS,
   });
-
-  slot.forfeitTimer = setTimeout(() => {
-    slot.forfeitTimer = null;
-    if (!room.state || room.state.winner) return;
-    if (room.slots[slotIndex]?.ws) return;
-    const winner = slot.playerId === 'p1' ? 'p2' : 'p1';
-    declareWinner(room, winner, `${slot.name} не вернулся — поражение по отключению.`);
-  }, DISCONNECT_FORFEIT_MS);
 }
 
-function cancelDisconnectForfeit(room, slotIndex) {
-  const slot = room.slots[slotIndex];
-  if (slot?.forfeitTimer) {
-    clearTimeout(slot.forfeitTimer);
-    slot.forfeitTimer = null;
-  }
+function notifyOpponentReconnected(room, slotIndex) {
   broadcastRoom(room, 'opponent_reconnected', { slot: slotIndex });
 }
 
@@ -218,36 +344,98 @@ function notifyAiThinking(room, thinking) {
   send(human.ws, 'ai_status', { thinking });
 }
 
+function humanViewerId(room) {
+  if (!room.aiPlayer) return null;
+  return room.aiPlayer === AI_PLAYER ? 'p1' : 'p2';
+}
+
+function runAiTurnPaced(room) {
+  const ai = room.aiPlayer;
+  if (!room.state || room.state.winner || !isActivePlayer(room.state, ai)) {
+    notifyAiThinking(room, false);
+    return;
+  }
+
+  const viewerId = humanViewerId(room);
+  let invisibleBatch = 0;
+  notifyAiThinking(room, true);
+
+  while (isActivePlayer(room.state, ai) && !room.state.winner) {
+    const before = room.state;
+    const action = pickAiAction(before, ai);
+    const result = applyAction(before, ai, action);
+    if (!result.ok) break;
+
+    room.state = result.state;
+    logRoomAction(room, ai, action);
+
+    const visible = viewerId && isActionVisibleToViewer(before, viewerId, action);
+    const ended = action.type === 'end_turn' || !isActivePlayer(room.state, ai);
+
+    if (visible || ended || invisibleBatch >= AI_INVISIBLE_BATCH_MAX) {
+      pushState(room);
+
+      const delay = ended
+        ? visible
+          ? aiActionPaceMs(action)
+          : AI_TURN_END_PAUSE_MS
+        : visible
+          ? aiActionPaceMs(action)
+          : 48;
+
+      room.aiTimer = setTimeout(() => {
+        room.aiTimer = null;
+        if (ended || !isActivePlayer(room.state, ai)) {
+          notifyAiThinking(room, false);
+          if (room.state?.winner) {
+            persistRoomReplay(room, room.state.log?.slice(-1)[0] || null);
+          }
+          scheduleAiTurn(room);
+          return;
+        }
+        runAiTurnPaced(room);
+      }, delay);
+      return;
+    }
+
+    invisibleBatch += 1;
+  }
+
+  notifyAiThinking(room, false);
+  pushState(room);
+  if (room.state?.winner) {
+    persistRoomReplay(room, room.state.log?.slice(-1)[0] || null);
+  }
+  scheduleAiTurn(room);
+}
+
 function scheduleAiTurn(room) {
   if (!room.aiPlayer || !room.state || room.state.winner) return;
-  if (room.state.currentPlayer !== room.aiPlayer) return;
+  const ai = room.aiPlayer;
+  const aiCanAct = isActivePlayer(room.state, ai);
+  if (!aiCanAct) return;
   if (room.aiTimer) return;
 
   room.aiTimer = setTimeout(() => {
     room.aiTimer = null;
-    if (!room.state || room.state.winner || room.state.currentPlayer !== room.aiPlayer) return;
-
-    notifyAiThinking(room, true);
-    room.state = runAiTurn(room.state, room.aiPlayer);
-    notifyAiThinking(room, false);
-    pushState(room);
-    scheduleAiTurn(room);
+    if (!room.state || room.state.winner) return;
+    const stillCanAct = isActivePlayer(room.state, room.aiPlayer);
+    if (!stillCanAct) return;
+    runAiTurnPaced(room);
   }, AI_ACTION_DELAY_MS);
 }
 
 function afterPlayerAction(room) {
   pushState(room);
+  if (room.state?.winner) {
+    persistRoomReplay(room, room.state.log?.slice(-1)[0] || null);
+  }
   scheduleAiTurn(room);
 }
 
-function detachPlayer(room, slotIndex, { scheduleForfeit = true } = {}) {
+function detachPlayer(room, slotIndex, { notifyDisconnect = true } = {}) {
   const slot = room.slots[slotIndex];
   if (!slot) return;
-
-  if (slot.forfeitTimer) {
-    clearTimeout(slot.forfeitTimer);
-    slot.forfeitTimer = null;
-  }
 
   if (room.aiPlayer) {
     room.slots[slotIndex] = { ...slot, ws: null };
@@ -257,8 +445,8 @@ function detachPlayer(room, slotIndex, { scheduleForfeit = true } = {}) {
   room.slots[slotIndex] = { ...slot, ws: null, ready: false };
   broadcastRoom(room, 'room', { room: roomSummary(room) });
 
-  if (scheduleForfeit && room.started && room.state && !room.state.winner) {
-    scheduleDisconnectForfeit(room, slotIndex);
+  if (notifyDisconnect && room.started && room.state && !room.state.winner) {
+    notifyOpponentDisconnected(room, slotIndex);
   }
 
   const empty = room.slots.every((s) => !s?.ws);
@@ -276,7 +464,7 @@ wss.on('connection', (ws) => {
     publicUrl: PUBLIC_URL || null,
   });
 
-  ws.on('message', (raw) => {
+  ws.on('message', async (raw) => {
     let msg;
     try {
       msg = JSON.parse(raw.toString());
@@ -301,8 +489,9 @@ wss.on('connection', (ws) => {
         return;
       }
 
-      attachPlayerToSlot(room, slotIndex, ws);
-      cancelDisconnectForfeit(room, slotIndex);
+      const slot = room.slots[slotIndex];
+      attachPlayerToSlot(room, slotIndex, ws, { nationId: slot?.nationId });
+      notifyOpponentReconnected(room, slotIndex);
       sendJoined(ws, room, slotIndex, { reconnected: true });
       resumeRoomForPlayer(room, slotIndex);
 
@@ -313,7 +502,14 @@ wss.on('connection', (ws) => {
     }
 
     if (type === 'start_vs_ai') {
-      const scenario = msg.scenario || SCENARIO_IDS.CLASSIC;
+      const scenario = resolveScenarioId(msg.scenario);
+      if (!scenario) {
+        send(ws, 'error', { message: 'Неизвестный сценарий.' });
+        return;
+      }
+      const gameSettings = normalizeGameSettings(msg.gameSettings);
+      const humanNation = normalizeNationId(msg.nationId);
+      const aiNation = randomNationId(humanNation);
       const code = makeRoomCode();
       const room = {
         code,
@@ -323,21 +519,24 @@ wss.on('connection', (ws) => {
         aiPlayer: AI_PLAYER,
         aiTimer: null,
         scenario,
+        gameSettings,
         mapSeed: msg.seed ?? Math.floor(Math.random() * 100000),
+        nations: { p1: humanNation, p2: aiNation },
       };
       rooms.set(code, room);
 
       attachPlayerToSlot(room, 0, ws, {
         name: msg.name || 'Полководец',
         ready: true,
+        nationId: humanNation,
       });
       room.slots[1] = {
         ws: null,
         playerId: 'p2',
-        name: 'Компьютер',
+        name: pickCommanderName(aiNation),
         ready: true,
         sessionToken: null,
-        forfeitTimer: null,
+        nationId: aiNation,
       };
 
       sendJoined(ws, room, 0);
@@ -346,7 +545,11 @@ wss.on('connection', (ws) => {
     }
 
     if (type === 'create_room') {
-      const scenario = msg.scenario || SCENARIO_IDS.CLASSIC;
+      const scenario = resolveScenarioId(msg.scenario);
+      if (!scenario) {
+        send(ws, 'error', { message: 'Неизвестный сценарий.' });
+        return;
+      }
       if (scenario === SCENARIO_IDS.SURVIVAL) {
         send(ws, 'error', {
           message: 'Сценарий «Выживание» доступен только против ИИ.',
@@ -355,6 +558,7 @@ wss.on('connection', (ws) => {
       }
 
       const code = makeRoomCode();
+      const gameSettings = normalizeGameSettings(msg.gameSettings);
       const room = {
         code,
         slots: [null, null],
@@ -363,13 +567,16 @@ wss.on('connection', (ws) => {
         aiPlayer: null,
         aiTimer: null,
         scenario,
+        gameSettings,
         mapSeed: msg.seed ?? Math.floor(Math.random() * 100000),
+        nations: {},
       };
       rooms.set(code, room);
 
       attachPlayerToSlot(room, 0, ws, {
         name: msg.name || 'Синие',
         ready: false,
+        nationId: msg.nationId,
       });
 
       sendJoined(ws, room, 0);
@@ -386,8 +593,9 @@ wss.on('connection', (ws) => {
       if (room.started) {
         const slotIndex = room.slots.findIndex((s) => s?.sessionToken === msg.sessionToken);
         if (slotIndex !== -1) {
-          attachPlayerToSlot(room, slotIndex, ws);
-          cancelDisconnectForfeit(room, slotIndex);
+          const slot = room.slots[slotIndex];
+          attachPlayerToSlot(room, slotIndex, ws, { nationId: slot?.nationId });
+          notifyOpponentReconnected(room, slotIndex);
           sendJoined(ws, room, slotIndex, { reconnected: true });
           resumeRoomForPlayer(room, slotIndex);
           return;
@@ -409,10 +617,35 @@ wss.on('connection', (ws) => {
       attachPlayerToSlot(room, freeSlot, ws, {
         name: msg.name || (freeSlot === 0 ? 'Синие' : 'Красные'),
         ready: false,
+        nationId: msg.nationId,
       });
 
       sendJoined(ws, room, freeSlot);
       broadcastRoom(room, 'room', { room: roomSummary(room) });
+      return;
+    }
+
+    if (type === 'list_replays') {
+      try {
+        const replays = await listReplaysFromDisk();
+        send(ws, 'replays_list', { replays });
+      } catch (err) {
+        send(ws, 'error', { message: err.message || 'Не удалось загрузить повторы' });
+      }
+      return;
+    }
+
+    if (type === 'get_replay') {
+      try {
+        const replay = await loadReplayFromDisk(String(msg.id || ''));
+        if (!replay) {
+          send(ws, 'error', { message: 'Повтор не найден' });
+          return;
+        }
+        send(ws, 'replay_data', { replay });
+      } catch (err) {
+        send(ws, 'error', { message: err.message || 'Не удалось загрузить повтор' });
+      }
       return;
     }
 
@@ -446,18 +679,28 @@ wss.on('connection', (ws) => {
         send(ws, 'error', { message: 'Игра ещё не началась' });
         return;
       }
-      if (room.state.currentPlayer === room.aiPlayer) {
+      if (
+        !isPeacePeriod(room.state) &&
+        room.state.currentPlayer === room.aiPlayer
+      ) {
         send(ws, 'rejected', { reason: 'Сейчас ход компьютера.' });
         return;
       }
+      if (!isActivePlayer(room.state, slot.playerId)) {
+        send(ws, 'rejected', {
+          reason: isPeacePeriod(room.state)
+            ? 'Вы уже закончили ход в этом раунде.'
+            : 'Сейчас не ваш ход.',
+        });
+        return;
+      }
 
-      const result = applyAction(room.state, slot.playerId, msg.action);
+      const result = applyRoomAction(room, slot.playerId, msg.action);
       if (!result.ok) {
         send(ws, 'rejected', { reason: result.error });
         return;
       }
 
-      room.state = result.state;
       afterPlayerAction(room);
       return;
     }
@@ -484,7 +727,7 @@ wss.on('connection', (ws) => {
           return;
         }
       }
-      if (!rematchGame(room)) {
+      if (!(await rematchGame(room))) {
         send(ws, 'error', { message: 'Не удалось начать реванш.' });
       }
       return;
@@ -497,7 +740,7 @@ wss.on('connection', (ws) => {
       send(ws, 'left_room', {});
       if (roomCode && rooms.has(roomCode)) {
         const r = rooms.get(roomCode);
-        detachPlayer(r, slotIndex, { scheduleForfeit: false });
+        detachPlayer(r, slotIndex, { notifyDisconnect: false });
       }
       return;
     }
@@ -515,7 +758,7 @@ wss.on('connection', (ws) => {
     if (current?.ws !== ws) return;
 
     clearAiTimer(room);
-    detachPlayer(room, slot, { scheduleForfeit: true });
+    detachPlayer(room, slot, { notifyDisconnect: true });
   });
 });
 

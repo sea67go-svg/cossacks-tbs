@@ -9,6 +9,7 @@ import {
   UNIT_TYPES,
   UPGRADE_COSTS,
   UPGRADE_TYPES,
+  UPGRADES_BY_BUILDING,
 } from './constants.js';
 import {
   applyAction,
@@ -18,7 +19,9 @@ import {
   getLegalUpgrades,
   getLegalWorkerAssigns,
   getRecruitCost,
+  getAttackRange,
 } from './game.js';
+import { isActivePlayer } from './peace.js';
 import {
   buildAnchorsNearPeasant,
   buildingAt,
@@ -40,7 +43,7 @@ const AI_PLAYER = 'p2';
 
 const RECRUIT_BY_BUILDING = {
   [BUILDING_TYPES.TOWN_CENTER]: [UNIT_TYPES.PEASANT],
-  [BUILDING_TYPES.BARRACKS]: [UNIT_TYPES.MUSKETEER, UNIT_TYPES.PIKEMAN, UNIT_TYPES.PEASANT],
+  [BUILDING_TYPES.BARRACKS]: [UNIT_TYPES.MUSKETEER, UNIT_TYPES.PIKEMAN],
   [BUILDING_TYPES.STABLE]: [UNIT_TYPES.COSSACK],
   [BUILDING_TYPES.ARTILLERY_YARD]: [UNIT_TYPES.CANNON],
 };
@@ -50,6 +53,7 @@ const BUILD_PRIORITY = [
   BUILDING_TYPES.FARM,
   BUILDING_TYPES.LUMBER_MILL,
   BUILDING_TYPES.BRIDGE,
+  BUILDING_TYPES.SMITHY,
   BUILDING_TYPES.BARRACKS,
   BUILDING_TYPES.STABLE,
   BUILDING_TYPES.ARTILLERY_YARD,
@@ -169,7 +173,7 @@ function rallyOptions(state, playerId) {
 function upgradeOptions(state, playerId) {
   const options = [];
   for (const building of state.buildings) {
-    if (building.owner !== playerId || building.type !== BUILDING_TYPES.TOWN_CENTER) continue;
+    if (building.owner !== playerId || !UPGRADES_BY_BUILDING[building.type]) continue;
     if (building.hp <= 0 || building.acted) continue;
     for (const up of getLegalUpgrades(state, building.id, playerId)) {
       options.push({
@@ -313,12 +317,14 @@ function scoreMove(state, playerId, unit, move, phase) {
 
   for (const foe of state.units) {
     if (foe.owner === playerId || foe.hp <= 0) continue;
-    if (manhattan(move, foe) <= UNIT_STATS[unit.type].range) score += 70;
+    const range = getAttackRange(state, { ...unit, x: move.x, y: move.y });
+    if (manhattan(move, foe) <= range) score += 70;
   }
 
   for (const foe of state.buildings) {
     if (foe.owner === playerId || foe.hp <= 0) continue;
-    if (minDistanceToBuilding(move.x, move.y, foe) <= UNIT_STATS[unit.type].range) {
+    const range = getAttackRange(state, { ...unit, x: move.x, y: move.y });
+    if (minDistanceToBuilding(move.x, move.y, foe) <= range) {
       score += foe.type === BUILDING_TYPES.TOWN_CENTER ? 120 : 50;
     }
   }
@@ -492,8 +498,23 @@ function scoreUpgrade(state, playerId, action, phase) {
     [UPGRADE_TYPES.SMITHY]: 65,
     [UPGRADE_TYPES.STABLE_PLUS]: 85,
     [UPGRADE_TYPES.GRENADE_TECH]: 70,
+    [UPGRADE_TYPES.SHARP_STEEL]: 72,
+    [UPGRADE_TYPES.CAVALRY_BLADES]: 68,
+    [UPGRADE_TYPES.HARDENED_ARMOR]: 70,
+    [UPGRADE_TYPES.MINING_PICKS]: 88,
+    [UPGRADE_TYPES.LUMBER_AXES]: 82,
+    [UPGRADE_TYPES.FARM_TOOLS]: 85,
   };
-  return (scores[action.upgradeType] || 60) * phaseMultiplier(phase, 'upgrade');
+  let score = scores[action.upgradeType] || 60;
+  if (
+    phase === 'early' &&
+    (action.upgradeType === UPGRADE_TYPES.MINING_PICKS ||
+      action.upgradeType === UPGRADE_TYPES.FARM_TOOLS ||
+      action.upgradeType === UPGRADE_TYPES.LUMBER_AXES)
+  ) {
+    score += 15;
+  }
+  return score * phaseMultiplier(phase, 'upgrade');
 }
 
 export function pickAiAction(state, playerId = AI_PLAYER) {
@@ -570,22 +591,27 @@ export function pickAiAction(state, playerId = AI_PLAYER) {
   return best[Math.floor(Math.random() * best.length)].action;
 }
 
-export function runAiTurn(state, playerId = AI_PLAYER, maxActions = 40) {
+export function runAiTurn(state, playerId = AI_PLAYER, maxActions = 40, options = {}) {
+  const { onAction } = options;
   let current = state;
   let steps = 0;
 
-  while (current.currentPlayer === playerId && !current.winner && steps < maxActions) {
+  while (isActivePlayer(current, playerId) && !current.winner && steps < maxActions) {
     const action = pickAiAction(current, playerId);
     const result = applyAction(current, playerId, action);
     if (!result.ok) break;
     current = result.state;
+    if (onAction) onAction(playerId, action, current);
     steps += 1;
     if (action.type === 'end_turn') break;
   }
 
-  if (current.currentPlayer === playerId && !current.winner) {
+  if (isActivePlayer(current, playerId) && !current.winner) {
     const end = applyAction(current, playerId, { type: 'end_turn' });
-    if (end.ok) current = end.state;
+    if (end.ok) {
+      current = end.state;
+      if (onAction) onAction(playerId, { type: 'end_turn' }, current);
+    }
   }
 
   return current;

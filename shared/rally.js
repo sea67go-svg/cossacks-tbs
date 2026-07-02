@@ -1,4 +1,4 @@
-import { BUILDING_TYPES, UNIT_STATS, UNIT_TYPES } from './constants.js';
+import { BUILDING_TYPES, UNIT_STATS, UNIT_TYPES, isRecruitBuilding } from './constants.js';
 import {
   buildingAt,
   canAssignPeasantToBuilding,
@@ -8,8 +8,11 @@ import {
   isPeasantAssigned,
   isWorkerBuilding,
   occupiesCell,
+  workerBuildingAtRallyCell,
 } from './buildings.js';
 import { isPassable, isBridgeTile, manhattan, reachableTiles } from './map.js';
+import { playerRoadSet } from './roads.js';
+import { isActivePlayer, isCellInPeaceZone, isPeacePeriod, peaceCellFilter } from './peace.js';
 import {
   canPeasantReachWorkSite,
   isRallyWorkerWorkSite,
@@ -26,15 +29,23 @@ export function findPlayerTown(buildings, playerId) {
   );
 }
 
-export function getTownRally(town) {
-  if (!town?.rally) return null;
-  const { x, y } = town.rally;
+export function getBuildingRally(building) {
+  if (!building?.rally) return null;
+  const { x, y } = building.rally;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   return { x, y };
 }
 
-export function rallyTargetBuilding(state, rally) {
+export function getTownRally(town) {
+  return getBuildingRally(town);
+}
+
+export function rallyTargetBuilding(state, rally, ownerId = null) {
   if (!rally) return null;
+  if (ownerId) {
+    const workerBuilding = workerBuildingAtRallyCell(state, ownerId, rally.x, rally.y);
+    if (workerBuilding) return workerBuilding;
+  }
   const building = buildingAt(state.buildings, rally.x, rally.y);
   if (!building || building.hp <= 0) return null;
   return building;
@@ -59,6 +70,7 @@ function entityBlocksRallyStep(state, peasant, x, y) {
 
 export function isValidRallyTarget(state, playerId, x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (isPeacePeriod(state) && !isCellInPeaceZone(state, playerId, x, y)) return false;
   if (!isExplored(state, playerId, x, y)) return false;
 
   const building = buildingAt(state.buildings, x, y);
@@ -70,8 +82,7 @@ export function isValidRallyTarget(state, playerId, x, y) {
 }
 
 export function getLegalRallyTargets(state, playerId) {
-  const town = findPlayerTown(state.buildings, playerId);
-  if (!town || playerId !== state.currentPlayer) return [];
+  if (!isActivePlayer(state, playerId)) return [];
 
   const targets = [];
   const seen = new Set();
@@ -135,7 +146,7 @@ function clearRallyIfArrived(state, peasant, rally) {
 }
 
 function distToRally(state, peasant, rally) {
-  const building = rallyTargetBuilding(state, rally);
+  const building = rallyTargetBuilding(state, rally, peasant.owner);
   if (building && isWorkerBuilding(building.type)) {
     let best = Infinity;
     for (const cell of workCellsForBuilding(state, building)) {
@@ -155,7 +166,7 @@ function distToRally(state, peasant, rally) {
 
 export function canCancelRallyMarch(state, unitId) {
   const unit = state.units.find((u) => u.id === unitId);
-  if (!unit || unit.owner !== state.currentPlayer || unit.hp <= 0) return false;
+  if (!unit || !isActivePlayer(state, unit.owner) || unit.hp <= 0) return false;
   if (!unit.rallyTarget) return false;
   if (isPeasantAssigned(state, unitId)) return false;
   return true;
@@ -165,8 +176,8 @@ export function tryRallyWorkerAssign(state, peasant) {
   if (!peasant.rallyTarget || isPeasantAssigned(state, peasant.id)) return null;
 
   const rally = peasant.rallyTarget;
-  const building = buildingAt(state.buildings, rally.x, rally.y);
-  if (!building || building.owner !== peasant.owner || !isWorkerBuilding(building.type)) {
+  const building = workerBuildingAtRallyCell(state, peasant.owner, rally.x, rally.y);
+  if (!building || !isWorkerBuilding(building.type)) {
     clearRallyIfArrived(state, peasant, rally);
     return null;
   }
@@ -210,13 +221,24 @@ export function stepPeasantTowardRally(state, peasant, performWorkerAssign) {
   }
 
   const stats = UNIT_STATS[peasant.type];
-  const costs = reachableTiles(state.map, peasant.x, peasant.y, stats.move, state.buildings);
+  const allowCell = isPeacePeriod(state) ? peaceCellFilter(state, peasant.owner) : null;
+  const roadTiles = playerRoadSet(state, peasant.owner);
+  const costs = reachableTiles(
+    state.map,
+    peasant.x,
+    peasant.y,
+    stats.move,
+    state.buildings,
+    allowCell,
+    roadTiles,
+  );
   const currentDist = distToRally(state, peasant, rally);
 
   let best = null;
   for (const [key, cost] of costs.entries()) {
     if (cost === 0) continue;
     const [x, y] = key.split(',').map(Number);
+    if (isPeacePeriod(state) && !isCellInPeaceZone(state, peasant.owner, x, y)) continue;
     if (entityBlocksRallyStep(state, peasant, x, y)) continue;
 
     const dist = distToRally(state, { x, y }, rally);
@@ -259,9 +281,17 @@ export function processRallyMoves(state, playerId, performWorkerAssign) {
 }
 
 export function applyRallyToNewPeasant(peasant, town) {
-  const rally = getTownRally(town);
+  const rally = getBuildingRally(town);
   if (rally) {
     peasant.rallyTarget = { ...rally };
+  }
+}
+
+/** Бойцы с точки сбора здания идут маршем к цели. */
+export function applyRecruitMoveOrder(unit, recruitBuilding) {
+  const rally = getBuildingRally(recruitBuilding);
+  if (rally && unit.type !== UNIT_TYPES.PEASANT) {
+    unit.moveTarget = { ...rally };
   }
 }
 
@@ -287,7 +317,7 @@ function canRecruitSpawnAtRally(state, playerId, unitType, x, y) {
 
 /** Крестьянин из ратуши: появление на точке сбора только если она примыкает к ратуше (не на добыче). */
 export function resolveTownPeasantSpawn(state, playerId, town) {
-  const rally = getTownRally(town);
+  const rally = getBuildingRally(town);
   if (!rally) return null;
   if (!isNearPeasantForBuild(rally.x, rally.y, town)) return null;
   if (isRallyWorkerWorkSite(state, playerId, rally)) return null;
@@ -301,9 +331,8 @@ export function resolveRecruitSpawn(state, playerId, recruitBuilding, unitType) 
     return resolveTownPeasantSpawn(state, playerId, recruitBuilding);
   }
 
-  const town = findPlayerTown(state.buildings, playerId);
-  const rally = getTownRally(town);
-  if (!rally || !recruitBuilding) return null;
+  const rally = getBuildingRally(recruitBuilding);
+  if (!rally || !isRecruitBuilding(recruitBuilding.type)) return null;
   if (!isRallyAdjacentToBuilding(rally, recruitBuilding)) return null;
   if (!canRecruitSpawnAtRally(state, playerId, unitType, rally.x, rally.y)) return null;
   return { x: rally.x, y: rally.y };

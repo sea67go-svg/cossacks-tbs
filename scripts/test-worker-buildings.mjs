@@ -7,13 +7,22 @@ import {
   workCellsForBuilding,
   workerCapacity,
 } from '../shared/workers.js';
-import { canPlaceFootprint, isPeasantAssigned, syncWorkerAssignments } from '../shared/buildings.js';
+import { canPlaceFootprint, enterWorkerBuilding, isPeasantAssigned, syncWorkerAssignments } from '../shared/buildings.js';
+import { stepPeasantTowardRally } from '../shared/rally.js';
+import { isPeacePeriod, peaceBorderX } from '../shared/peace.js';
 
 function buildWorkerBuilding(state, type) {
   const peasant = state.units.find((u) => u.owner === 'p1' && u.type === UNIT_TYPES.PEASANT);
   for (let y = 0; y < state.map.height; y += 1) {
     for (let x = 0; x < state.map.width; x += 1) {
-      if (!canPlaceFootprint(state.map, state.buildings, state.units, x, y, type)) continue;
+      if (isPeacePeriod(state) && x >= peaceBorderX(state)) continue;
+      if (
+        !canPlaceFootprint(state.map, state.buildings, state.units, x, y, type, {
+          ownerId: 'p1',
+        })
+      ) {
+        continue;
+      }
       peasant.x = x - 1;
       peasant.y = y;
       peasant.moved = false;
@@ -143,6 +152,44 @@ function testAssignViaMove(type, seed) {
   return { type, ok };
 }
 
+function testLumberRallyAssign(seed) {
+  let state = createInitialState(seed);
+  state = buildWorkerBuilding(state, BUILDING_TYPES.LUMBER_MILL);
+  if (!state) throw new Error('Cannot place lumber_mill');
+
+  const lumber = state.buildings.find((b) => b.type === BUILDING_TYPES.LUMBER_MILL && b.owner === 'p1');
+  const town = state.buildings.find(
+    (b) => b.owner === 'p1' && b.type === BUILDING_TYPES.TOWN_CENTER,
+  );
+  const forestCell = workCellsForBuilding(state, lumber)[0];
+  if (!forestCell) return { type: 'lumber_rally', skipped: true, reason: 'no forest work cells' };
+
+  const rallyResult = applyAction(state, 'p1', {
+    type: 'set_rally',
+    buildingId: town.id,
+    x: forestCell.x,
+    y: forestCell.y,
+  });
+  if (!rallyResult.ok) {
+    return { type: 'lumber_rally', ok: false, reason: rallyResult.error };
+  }
+  state = rallyResult.state;
+
+  state = recruitPeasant(state);
+  const worker = state.units.filter((u) => u.owner === 'p1' && u.type === UNIT_TYPES.PEASANT).pop();
+  worker.x = forestCell.x;
+  worker.y = forestCell.y;
+  worker.moved = false;
+
+  const performWorkerAssign = (s, peasant, building) => {
+    enterWorkerBuilding(s, peasant, building);
+  };
+  stepPeasantTowardRally(state, worker, performWorkerAssign);
+
+  const ok = assertWorkerInside(state, worker.id, lumber.id, 'lumber rally assign');
+  return { type: 'lumber_rally', ok };
+}
+
 const results = [];
 
 results.push(
@@ -158,15 +205,15 @@ results.push(
   }),
 );
 results.push(
-  testAssignFromPanel(BUILDING_TYPES.LUMBER_MILL, 42, (w, b, state) => {
-    const cell = workCellsForBuilding(state, b)[0];
-    w.x = cell.x;
-    w.y = cell.y;
+  testAssignFromPanel(BUILDING_TYPES.LUMBER_MILL, 42, (w, b) => {
+    w.x = b.x - 1;
+    w.y = b.y;
   }),
 );
 results.push(testAssignViaMove(BUILDING_TYPES.FARM, 42));
 results.push(testAssignViaMove(BUILDING_TYPES.LUMBER_MILL, 42));
 results.push(testAssignViaMove(BUILDING_TYPES.GOLD_MINE, 99));
+results.push(testLumberRallyAssign(42));
 
 for (const r of results) {
   console.log(r);

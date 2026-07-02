@@ -6,6 +6,7 @@ import {
   WORKER_YIELD,
   TERRAIN,
 } from './constants.js';
+import { BUILD_CLUSTER_RADIUS } from './gameSettings.js';
 import { footprintNearForest, goldDepositBlocksBuilding, hasGoldDeposit, isPassable, tileAt } from './map.js';
 import {
   canPeasantReachWorkSite,
@@ -56,6 +57,37 @@ export function canPlaceBridge(map, buildings, units, x, y) {
   const eastWest = isLandTile(map, x - 1, y) && isLandTile(map, x + 1, y);
   const northSouth = isLandTile(map, x, y - 1) && isLandTile(map, x, y + 1);
   return eastWest || northSouth;
+}
+
+/** Ориентация моста: ns — берега сверху/снизу, ew — слева/справа. */
+export function bridgeOrientation(map, x, y) {
+  const northSouth = isLandTile(map, x, y - 1) && isLandTile(map, x, y + 1);
+  const eastWest = isLandTile(map, x - 1, y) && isLandTile(map, x + 1, y);
+  if (northSouth && !eastWest) return 'ns';
+  if (eastWest && !northSouth) return 'ew';
+  return northSouth ? 'ns' : 'ew';
+}
+
+function roadTileAt(state, ownerId, x, y) {
+  const tiles = state?.roads?.[ownerId];
+  return Boolean(tiles?.includes(`${x},${y}`));
+}
+
+function isNearRoad(state, ownerId, x, y, w, h, radius = BUILD_CLUSTER_RADIUS) {
+  if (!state?.roads) return false;
+  for (let dy = 0; dy < h; dy += 1) {
+    for (let dx = 0; dx < w; dx += 1) {
+      const cx = x + dx;
+      const cy = y + dy;
+      for (let oy = -radius; oy <= radius; oy += 1) {
+        for (let ox = -radius; ox <= radius; ox += 1) {
+          if (Math.max(Math.abs(ox), Math.abs(oy)) > radius) continue;
+          if (roadTileAt(state, ownerId, cx + ox, cy + oy)) return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 export function footprintCells(building) {
@@ -125,7 +157,25 @@ export function buildAnchorsNearPeasant(px, py, buildingType) {
   return anchors;
 }
 
-export function canPlaceFootprint(map, buildings, units, x, y, type) {
+export function isNearFriendlyBuilding(buildings, ownerId, x, y, w, h, radius = BUILD_CLUSTER_RADIUS) {
+  const friendly = buildings.filter((b) => b.owner === ownerId && b.hp > 0);
+  if (friendly.length === 0) return false;
+
+  for (let dy = 0; dy < h; dy += 1) {
+    for (let dx = 0; dx < w; dx += 1) {
+      const cx = x + dx;
+      const cy = y + dy;
+      for (const building of friendly) {
+        if (minChebyshevDistanceToBuilding(cx, cy, building) <= radius) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function canPlaceFootprint(map, buildings, units, x, y, type, options = {}) {
   const { w, h } = footprint(type);
 
   if (type === BUILDING_TYPES.BRIDGE) {
@@ -150,6 +200,22 @@ export function canPlaceFootprint(map, buildings, units, x, y, type) {
 
   if (type === BUILDING_TYPES.LUMBER_MILL && !footprintNearForest(map, x, y, w, h)) {
     return false;
+  }
+
+  if (
+    type !== BUILDING_TYPES.BRIDGE &&
+    type !== BUILDING_TYPES.TOWN_CENTER &&
+    type !== BUILDING_TYPES.GOLD_MINE &&
+    !options.skipClusterCheck
+  ) {
+    const ownerId = options.ownerId;
+    const radius = options.buildRadius ?? BUILD_CLUSTER_RADIUS;
+    const nearBuilding = ownerId && isNearFriendlyBuilding(buildings, ownerId, x, y, w, h, radius);
+    const nearRoad =
+      options.state && ownerId && isNearRoad(options.state, ownerId, x, y, w, h, radius);
+    if (!nearBuilding && !nearRoad) {
+      return false;
+    }
   }
 
   return true;
@@ -264,6 +330,32 @@ export function canAssignPeasantToBuilding(state, peasant, building) {
   return canPeasantReachWorkSite(state, peasant, building);
 }
 
+/** Worker building for a rally or work cell (footprint, farm field, lumber forest). */
+export function workerBuildingAtRallyCell(state, ownerId, x, y) {
+  const onBuilding = buildingAt(state.buildings, x, y);
+  if (
+    onBuilding &&
+    onBuilding.owner === ownerId &&
+    onBuilding.hp > 0 &&
+    isWorkerBuilding(onBuilding.type)
+  ) {
+    return onBuilding;
+  }
+
+  const fieldFarm = farmFieldAt(state, x, y);
+  if (fieldFarm && fieldFarm.owner === ownerId && fieldFarm.hp > 0) {
+    return fieldFarm;
+  }
+
+  for (const building of state.buildings) {
+    if (building.owner !== ownerId || building.hp <= 0) continue;
+    if (!isWorkerBuilding(building.type)) continue;
+    if (isValidWorkCell(state, building, x, y)) return building;
+  }
+
+  return null;
+}
+
 export function findWorkBuildingAtCell(state, peasant, x, y) {
   const onBuilding = buildingAt(state.buildings, x, y);
   if (
@@ -334,7 +426,6 @@ export function enterWorkerBuilding(state, peasant, building) {
   peasant.insideBuilding = building.id;
   peasant.x = building.x;
   peasant.y = building.y;
-  peasant.moved = true;
   peasant.rallyTarget = null;
 }
 

@@ -31,7 +31,7 @@ export class Minimap {
     this.onClick = fn;
   }
 
-  draw() {
+  draw(viewRect = null) {
     const { ctx, canvas, state } = this;
     if (!state?.map) return;
 
@@ -54,6 +54,17 @@ export class Minimap {
 
         ctx.fillStyle = color;
         ctx.fillRect(x * tw, y * th, tw - 0.5, th - 0.5);
+      }
+    }
+
+    if (state.roads) {
+      for (const playerId of ['p1', 'p2']) {
+        for (const key of state.roads[playerId] || []) {
+          if (!explored.has(key) && playerId !== this.playerId) continue;
+          const [rx, ry] = key.split(',').map(Number);
+          ctx.fillStyle = state.players?.[playerId]?.color || '#c4a876';
+          ctx.fillRect(rx * tw + 1, ry * th + 1, tw - 2, th - 2);
+        }
       }
     }
 
@@ -88,6 +99,16 @@ export class Minimap {
       ctx.beginPath();
       ctx.arc(unit.x * tw + tw / 2, unit.y * th + th / 2, Math.min(tw, th) * 0.35, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    if (viewRect?.canvasW && viewRect?.canvasH) {
+      const x0 = (viewRect.scrollLeft / viewRect.zoom / viewRect.canvasW) * canvas.width;
+      const y0 = (viewRect.scrollTop / viewRect.zoom / viewRect.canvasH) * canvas.height;
+      const vw = (viewRect.viewW / viewRect.zoom / viewRect.canvasW) * canvas.width;
+      const vh = (viewRect.viewH / viewRect.zoom / viewRect.canvasH) * canvas.height;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x0, y0, vw, vh);
     }
   }
 

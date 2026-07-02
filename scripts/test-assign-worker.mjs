@@ -1,11 +1,15 @@
 import { createInitialState, applyAction } from '../shared/game.js';
 import { BUILDING_TYPES, UNIT_TYPES } from '../shared/constants.js';
+import { canPlaceFootprint, isPeasantAssigned, syncWorkerAssignments } from '../shared/buildings.js';
 import { countActiveWorkers, isUnitVisibleOnMap } from '../shared/workers.js';
-import { isPeasantAssigned, syncWorkerAssignments } from '../shared/buildings.js';
 
 let state = createInitialState(99);
 const peasant = state.units.find((u) => u.owner === 'p1' && u.type === UNIT_TYPES.PEASANT);
-const deposit = state.map.goldDeposits[0];
+const deposit = state.map.goldDeposits.find((d) =>
+  canPlaceFootprint(state.map, state.buildings, state.units, d.x, d.y, BUILDING_TYPES.GOLD_MINE, {
+    ownerId: 'p1',
+  }),
+);
 if (!peasant || !deposit) {
   console.error('Missing peasant or deposit');
   process.exit(1);

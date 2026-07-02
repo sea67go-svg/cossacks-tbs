@@ -8,18 +8,26 @@ import {
   RECRUIT_COSTS,
   REPAIR_COST,
   REPAIR_HP_GAIN,
+  ROAD_BUILD_COST,
+  ROADS_PER_PEASANT_TURN,
   STARTING_RESOURCES,
   TOWN_CENTER_VISION_BONUS,
   TURN_INCOME,
+  DEFEND_DAMAGE_DEALT_MULT,
+  DEFEND_DAMAGE_TAKEN_MULT,
   UNIT_STATS,
   UNIT_TYPES,
   UPGRADE_COSTS,
   UPGRADE_INFO,
   UPGRADE_TYPES,
+  UPGRADES_BY_BUILDING,
+  isCombatUnit,
+  isRecruitBuilding,
 } from './constants.js';
 import {
   buildingAt,
   buildingWorkers,
+  buildAnchorsNearPeasant,
   canAssignPeasantToBuilding,
   canPeasantWalkOntoWorkerBuilding,
   canPlaceFootprint,
@@ -32,17 +40,21 @@ import {
   isNearPeasantForBuild,
   isPeasantAssigned,
   isWorkerBuilding,
+  minChebyshevDistanceToBuilding,
   minDistanceToBuilding,
   releaseWorkerFromBuilding,
   syncWorkerAssignments,
+  workerBuildingAtRallyCell,
   workerCount,
   workerCapacity,
-  workerYieldPerPeasant,
 } from './buildings.js';
-import { createMap, manhattan, reachableTiles, findPlayerBaseLayout, collectLayoutReservedCells, ensureGoldDeposits, footprintBufferKeys, placeStartingGoldDeposit, isBridgeTile } from './map.js';
+import { createMap, manhattan, reachableTiles, findPlayerBaseLayout, collectLayoutReservedCells, ensureGoldDeposits, footprintBufferKeys, footprintClearOfForest, placeStartingGoldDeposit, isBridgeTile, START_FARM_FOREST_GAP, START_FARM_LUMBER_GAP, START_LUMBER_FOREST_CELLS, ensureLumberWorkForest, neighbors8 } from './map.js';
+import { filterRoadsForViewer, rebuildAllRoadNetworks, rebuildRoadNetwork, addManualRoadTile, canPlaceRoad, playerRoadSet } from './roads.js';
 import {
   applyRallyToNewPeasant,
+  applyRecruitMoveOrder,
   canCancelRallyMarch,
+  getBuildingRally,
   getLegalRallyTargets,
   isValidRallyTarget,
   processRallyMoves,
@@ -50,12 +62,71 @@ import {
   stepPeasantTowardRally,
 } from './rally.js';
 import {
+  canCancelMarch,
+  canCancelMoveOrder,
+  getLegalMoveOrderTargets,
+  isValidMoveOrderTarget,
+  processMoveOrders,
+} from './march.js';
+import { getLegalRecruitSquads } from './recruitSquads.js';
+import {
   canPeasantReachWorkSite,
   countActiveWorkers,
   getLegalFarmExpansions,
   isUnitVisibleOnMap,
 } from './workers.js';
 import { SCENARIO_IDS, getScenario } from './scenarios.js';
+import {
+  battleArmyModeLabel,
+  setupBattleArmies,
+} from './battlePresets.js';
+import {
+  normalizeGameSettings,
+  resolvePeaceTurns,
+  resolveStartingResources,
+  resolveTurnIncome,
+  gameSettingsSummary,
+} from './gameSettings.js';
+import {
+  applyUpgradeRetroactive,
+  emptyUpgrades,
+  getEffectiveUnitStats,
+  getAttackRange,
+  getIncomingDamageReduction,
+  getSpawnUnitHp,
+  getWorkerYield,
+} from './upgrades.js';
+import {
+  applyNationRecruitCost,
+  applyNationBuildingCost,
+  applyNationUpgradeCost,
+  applyNationStartingResources,
+  buildPlayerProfile,
+  getNation,
+  getNationTurnIncomeBonus,
+  nationGrantsGrenadiers,
+  nationPikemanVsCavalryMultiplier,
+  nationStrikeAfterMoveBonus,
+  nationDefendDamageTakenMult,
+  normalizeNationId,
+  randomNationId,
+} from './nations.js';
+import {
+  footprintInPeaceZone,
+  isActivePlayer,
+  isCellInPeaceZone,
+  isPeacePeriod,
+  isWarPhase,
+  peaceBorderX,
+  peaceCalendarTurn,
+  peaceCellFilter,
+  peaceTurnLimit,
+  playerPeaceTurnsRemaining,
+  playerPeaceTurnsUsed,
+  isWaitingForPeaceOpponent,
+} from './peace.js';
+
+export { getEffectiveUnitStats, getAttackRange } from './upgrades.js';
 
 let nextEntityId = 1;
 
@@ -67,15 +138,6 @@ function uid(prefix) {
 
 function cloneResources(resources) {
   return { ...resources };
-}
-
-function emptyUpgrades() {
-  return {
-    [UPGRADE_TYPES.IMPROVED_POWDER]: false,
-    [UPGRADE_TYPES.SMITHY]: false,
-    [UPGRADE_TYPES.STABLE_PLUS]: false,
-    [UPGRADE_TYPES.GRENADE_TECH]: false,
-  };
 }
 
 function canAfford(resources, cost) {
@@ -100,30 +162,41 @@ function entityAt(state, x, y) {
   return null;
 }
 
-export function getEffectiveUnitStats(state, unit) {
-  const base = { ...UNIT_STATS[unit.type] };
-  const upgrades = state.players[unit.owner]?.upgrades || {};
-  if (unit.type === UNIT_TYPES.MUSKETEER && upgrades[UPGRADE_TYPES.IMPROVED_POWDER]) {
-    base.range += 1;
-  }
-  if (unit.type === UNIT_TYPES.PIKEMAN && upgrades[UPGRADE_TYPES.SMITHY]) {
-    base.hp += 1;
-  }
-  return base;
-}
-
 export function getRecruitCost(state, playerId, unitType) {
-  const base = { ...RECRUIT_COSTS[unitType] };
+  const nationId = state.players[playerId]?.nationId;
+  let base = { ...RECRUIT_COSTS[unitType] };
   const upgrades = state.players[playerId]?.upgrades || {};
   if (unitType === UNIT_TYPES.COSSACK && upgrades[UPGRADE_TYPES.STABLE_PLUS]) {
     base.gold = Math.max(0, base.gold - 15);
   }
+  base = applyNationRecruitCost(base, nationId, unitType);
   return base;
 }
 
-function combatMultiplier(attackerType, defenderType) {
+export function getBuildingCost(state, playerId, buildingType) {
+  const base = BUILD_COSTS[buildingType];
+  if (!base) return null;
+  const nationId = state.players[playerId]?.nationId;
+  return applyNationBuildingCost({ ...base }, nationId, buildingType);
+}
+
+export function getUpgradeCost(state, playerId, upgradeType) {
+  const base = UPGRADE_COSTS[upgradeType];
+  if (!base) return null;
+  const nationId = state.players[playerId]?.nationId;
+  return applyNationUpgradeCost({ ...base }, nationId, upgradeType);
+}
+
+function combatMultiplier(state, attackerType, defenderType, attackerOwner) {
   const stats = UNIT_STATS[attackerType];
   if (!stats) return 1;
+  if (
+    (defenderType === UNIT_TYPES.COSSACK || defenderType === UNIT_TYPES.DRAGOON) &&
+    attackerType === UNIT_TYPES.PIKEMAN
+  ) {
+    const polandMult = nationPikemanVsCavalryMultiplier(state.players[attackerOwner]?.nationId);
+    if (polandMult != null) return polandMult;
+  }
   if (defenderType === UNIT_TYPES.COSSACK && stats.vsCavalry) return stats.vsCavalry;
   if (defenderType === UNIT_TYPES.DRAGOON && stats.vsCavalry) return stats.vsCavalry;
   if (defenderType === UNIT_TYPES.PIKEMAN && stats.vsPikeman) return stats.vsPikeman;
@@ -177,31 +250,301 @@ function initExplored(state) {
   }
 }
 
-export function createInitialState(seed = 42, scenarioId = SCENARIO_IDS.CLASSIC, options = {}) {
-  nextEntityId = 1;
-  const map = createMap(seed);
-  const scenario = getScenario(scenarioId);
 
-  const players = {
-    p1: {
-      id: 'p1',
-      name: 'Синие',
-      color: '#3d5a9f',
-      resources: cloneResources(STARTING_RESOURCES),
-      upgrades: emptyUpgrades(),
-      minesHeldStreak: 0,
-      totalGoldEarned: STARTING_RESOURCES.gold,
-    },
-    p2: {
-      id: 'p2',
-      name: 'Красные',
-      color: '#9f3d3d',
-      resources: cloneResources(STARTING_RESOURCES),
-      upgrades: emptyUpgrades(),
-      minesHeldStreak: 0,
-      totalGoldEarned: STARTING_RESOURCES.gold,
-    },
+function candidateAnchorsAround(map, cx, cy, radius) {
+  const anchors = [];
+  const seen = new Set();
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const x = cx + dx;
+      const y = cy + dy;
+      const key = `${x},${y}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (x >= 0 && y >= 0 && x < map.width && y < map.height) {
+        anchors.push({ x, y });
+      }
+    }
+  }
+  return anchors;
+}
+
+function startFootprintTooCloseToBuilding(x, y, w, h, building, minGap) {
+  for (let dy = 0; dy < h; dy += 1) {
+    for (let dx = 0; dx < w; dx += 1) {
+      if (minChebyshevDistanceToBuilding(x + dx, y + dy, building) < minGap) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function tryPlaceStartBuilding(state, buildings, units, playerId, type, anchors, options = {}) {
+  const { w, h } = BUILDING_STATS[type];
+  const farmForestGap = options.farmForestGap ?? START_FARM_FOREST_GAP;
+  const startFarm = buildings.find(
+    (b) => b.owner === playerId && b.type === BUILDING_TYPES.FARM && b.hp > 0,
+  );
+  const startLumber = buildings.find(
+    (b) => b.owner === playerId && b.type === BUILDING_TYPES.LUMBER_MILL && b.hp > 0,
+  );
+  for (const anchor of anchors) {
+    for (let ay = anchor.y - h + 1; ay <= anchor.y; ay += 1) {
+      for (let ax = anchor.x - w + 1; ax <= anchor.x; ax += 1) {
+        if (ax < 0 || ay < 0) continue;
+        if (
+          !canPlaceFootprint(state.map, buildings, units, ax, ay, type, {
+            ownerId: playerId,
+            skipClusterCheck: false,
+          })
+        ) {
+          continue;
+        }
+        if (type === BUILDING_TYPES.GOLD_MINE && !state.map.tiles[ay][ax].gold_deposit) {
+          continue;
+        }
+        if (
+          type === BUILDING_TYPES.FARM &&
+          !footprintClearOfForest(state.map, ax, ay, w, h, farmForestGap)
+        ) {
+          continue;
+        }
+        if (
+          type === BUILDING_TYPES.BARRACKS &&
+          !footprintClearOfForest(state.map, ax, ay, w, h, 0)
+        ) {
+          continue;
+        }
+        if (
+          type === BUILDING_TYPES.FARM &&
+          startLumber &&
+          startFootprintTooCloseToBuilding(ax, ay, w, h, startLumber, START_FARM_LUMBER_GAP)
+        ) {
+          continue;
+        }
+        if (
+          type === BUILDING_TYPES.BARRACKS &&
+          startLumber &&
+          startFootprintTooCloseToBuilding(ax, ay, w, h, startLumber, START_FARM_LUMBER_GAP)
+        ) {
+          continue;
+        }
+        if (
+          type === BUILDING_TYPES.LUMBER_MILL &&
+          startFarm &&
+          startFootprintTooCloseToBuilding(ax, ay, w, h, startFarm, START_FARM_LUMBER_GAP)
+        ) {
+          continue;
+        }
+        const building = {
+          id: uid('b'),
+          type,
+          owner: playerId,
+          x: ax,
+          y: ay,
+          hp: BUILDING_STATS[type].hp,
+          acted: false,
+          workers: isWorkerBuilding(type) ? [] : undefined,
+          fields: type === BUILDING_TYPES.FARM ? [] : undefined,
+        };
+        buildings.push(building);
+        if (type === BUILDING_TYPES.LUMBER_MILL) {
+          ensureLumberWorkForest(state.map, building, START_LUMBER_FOREST_CELLS, buildings);
+        }
+        return building;
+      }
+    }
+  }
+  return null;
+}
+
+function tryPlaceStartBuildingWithFallback(state, buildings, units, playerId, type, centerX, centerY) {
+  const radii = [5, 8, 12, 20];
+  const forestGaps =
+    type === BUILDING_TYPES.FARM ? [START_FARM_FOREST_GAP, 1] : [START_FARM_FOREST_GAP];
+  for (const forestGap of forestGaps) {
+    for (const radius of radii) {
+      const anchors = candidateAnchorsAround(state.map, centerX, centerY, radius);
+      const placed = tryPlaceStartBuilding(state, buildings, units, playerId, type, anchors, {
+        farmForestGap: forestGap,
+      });
+      if (placed) return placed;
+    }
+  }
+  return null;
+}
+
+function spawnStandardStart(state, playerId, base, townW, townH, upgrades) {
+  const { buildings, units, map } = state;
+  const townCenter = buildings.find(
+    (b) => b.owner === playerId && b.type === BUILDING_TYPES.TOWN_CENTER,
+  );
+  if (!townCenter) return;
+
+  const centerX = townCenter.x + Math.floor(townW / 2);
+  const centerY = townCenter.y + Math.floor(townH / 2);
+
+  const peasant2Tile = findSpawnTile(map, buildings, units, townCenter);
+  if (peasant2Tile) {
+    units.push(spawnUnit(UNIT_TYPES.PEASANT, playerId, peasant2Tile.x, peasant2Tile.y, upgrades));
+  }
+
+  if (base.goldDeposit) {
+    const mineAnchors = [{ x: base.goldDeposit.x, y: base.goldDeposit.y }];
+    tryPlaceStartBuilding(state, buildings, units, playerId, BUILDING_TYPES.GOLD_MINE, mineAnchors);
+  }
+
+  tryPlaceStartBuildingWithFallback(
+    state,
+    buildings,
+    units,
+    playerId,
+    BUILDING_TYPES.LUMBER_MILL,
+    centerX,
+    centerY,
+  );
+  tryPlaceStartBuildingWithFallback(
+    state,
+    buildings,
+    units,
+    playerId,
+    BUILDING_TYPES.FARM,
+    centerX,
+    centerY,
+  );
+  const barracks = tryPlaceStartBuildingWithFallback(
+    state,
+    buildings,
+    units,
+    playerId,
+    BUILDING_TYPES.BARRACKS,
+    centerX,
+    centerY,
+  );
+
+  const spawnFrom = barracks || townCenter;
+  const muskTile = findSpawnTile(map, buildings, units, spawnFrom);
+  if (muskTile) {
+    units.push(spawnUnit(UNIT_TYPES.MUSKETEER, playerId, muskTile.x, muskTile.y, upgrades));
+  }
+
+  const lumber = buildings.find(
+    (b) => b.owner === playerId && b.type === BUILDING_TYPES.LUMBER_MILL && b.hp > 0,
+  );
+  if (lumber) {
+    ensureLumberWorkForest(map, lumber, START_LUMBER_FOREST_CELLS, buildings);
+  }
+}
+
+function initPlayers(startingResources, options = {}) {
+  const nations = {
+    p1: normalizeNationId(options.nations?.p1),
+    p2: normalizeNationId(options.nations?.p2),
   };
+  if (!options.nations?.p2 && options.vsAi) {
+    nations.p2 = randomNationId(nations.p1);
+  }
+  const players = {};
+  for (const pid of ['p1', 'p2']) {
+    const res = applyNationStartingResources(startingResources, nations[pid]);
+    players[pid] = buildPlayerProfile(pid, nations[pid], res, options.playerNames?.[pid]);
+    players[pid].upgrades = emptyUpgrades();
+    players[pid].totalGoldEarned = res.gold;
+  }
+  return players;
+}
+
+function nationLogLine(players) {
+  return `Стороны: ${players.p1.name} (${getNation(players.p1.nationId).name}) против ${players.p2.name} (${getNation(players.p2.nationId).name}).`;
+}
+
+const BATTLE_STARTING_RESOURCES = { gold: 20, food: 10, wood: 10 };
+
+function createBattleInitialState(seed, scenario, options = {}) {
+  const gameSettings = normalizeGameSettings({
+    ...options.gameSettings,
+    peaceTurns: 0,
+    mapSize: 'medium',
+    water: 'none',
+    resources: 'low',
+    startMode: 'minimal',
+  });
+  const map = createMap(seed, { gameSettings });
+  const peaceTurns = 0;
+  const settingsSummary = gameSettingsSummary(gameSettings);
+
+  const players = initPlayers(BATTLE_STARTING_RESOURCES, options);
+
+  const state = {
+    version: 1,
+    turn: 1,
+    currentPlayer: 'p1',
+    phase: 'action',
+    scenario: scenario.id,
+    mapSeed: seed,
+    vsAi: Boolean(options.vsAi),
+    gameSettings,
+    peaceTurns,
+    peaceTurnsUsed: { p1: 0, p2: 0 },
+    map,
+    players,
+    units: [],
+    buildings: [],
+    roads: { p1: [], p2: [] },
+    manualRoads: { p1: [], p2: [] },
+    winner: null,
+    waveNumber: 0,
+    battleArmyMode: null,
+    log: [
+      `Сценарий: ${scenario.name}. ${scenario.description}`,
+      nationLogLine(players),
+      `Настройки: карта ${settingsSummary.mapSizeLabel} (${map.width}×${map.height}), вода — ${settingsSummary.waterLabel}, армии — ${settingsSummary.battleArmyLabel}.`,
+      'Перемирие отключено — атаки разрешены с первого хода.',
+      'Победа — уничтожить все боевые отряды противника. Башни — оборонительные здания.',
+    ],
+  };
+
+  state.battleArmyMode = setupBattleArmies(
+    state,
+    gameSettings.battleArmy,
+    seed,
+    (type, owner, x, y, upgrades) => spawnUnit(type, owner, x, y, upgrades),
+    uid,
+  );
+  state.log.push(`Расстановка армий: ${battleArmyModeLabel(state.battleArmyMode)}.`);
+
+  const expectedCombat = 10;
+  const p1Combat = countCombatUnits(state, 'p1');
+  const p2Combat = countCombatUnits(state, 'p2');
+  if (p1Combat < expectedCombat || p2Combat < expectedCombat) {
+    state.log.push(
+      `Внимание: неполная расстановка армий (синие ${p1Combat}, красные ${p2Combat} из ${expectedCombat}).`,
+    );
+    console.error('Battle army setup incomplete', { p1Combat, p2Combat, seed });
+  }
+
+  initExplored(state);
+  rebuildAllRoadNetworks(state);
+  checkWinner(state);
+  return state;
+}
+
+export function createInitialState(seed = 42, scenarioId = SCENARIO_IDS.CLASSIC, options = {}) {
+  const scenario = getScenario(scenarioId);
+  if (scenario.id === SCENARIO_IDS.BATTLE) {
+    nextEntityId = 1;
+    return createBattleInitialState(seed, scenario, options);
+  }
+
+  nextEntityId = 1;
+  const gameSettings = normalizeGameSettings(options.gameSettings);
+  const map = createMap(seed, { gameSettings });
+  const startingResources = resolveStartingResources(gameSettings);
+  const peaceTurns = resolvePeaceTurns(gameSettings);
+  const settingsSummary = gameSettingsSummary(gameSettings);
+
+  const players = initPlayers(startingResources, options);
 
   const tcStats = BUILDING_STATS[BUILDING_TYPES.TOWN_CENTER];
   const p1Base = findPlayerBaseLayout(map, 'left', tcStats.w, tcStats.h);
@@ -229,7 +572,6 @@ export function createInitialState(seed = 42, scenarioId = SCENARIO_IDS.CLASSIC,
     ...collectLayoutReservedCells(p2Base, tcStats.w, tcStats.h),
   ]);
 
-  // Убрать посторонние месторождения из зон спавна (стартовые рудники сохраняем)
   map.goldDeposits = map.goldDeposits.filter((pos) => {
     const key = `${pos.x},${pos.y}`;
     if (startingMineKeys.has(key)) return true;
@@ -286,42 +628,124 @@ export function createInitialState(seed = 42, scenarioId = SCENARIO_IDS.CLASSIC,
     scenario: scenario.id,
     mapSeed: seed,
     vsAi: Boolean(options.vsAi),
+    gameSettings,
+    peaceTurns,
+    peaceTurnsUsed: { p1: 0, p2: 0 },
     map,
     players,
     units,
     buildings,
+    roads: { p1: [], p2: [] },
+    manualRoads: { p1: [], p2: [] },
     winner: null,
     waveNumber: 0,
-    log: [`Сценарий: ${scenario.name}. ${scenario.description}`, 'Синие ходят первыми.'],
+    log: [
+      `Сценарий: ${scenario.name}. ${scenario.description}`,
+      nationLogLine(players),
+      `Настройки: карта ${settingsSummary.mapSizeLabel} (${map.width}×${map.height}), вода — ${settingsSummary.waterLabel}, ресурсы — ${settingsSummary.resourcesLabel}, старт — ${settingsSummary.startModeLabel}.`,
+    ],
   };
+
+  if (peaceTurns > 0) {
+    state.log.push(
+      `Первые ${peaceTurns} ходов перемирия каждому: стройте базу в своей половине (линия x=${peaceBorderX(state)}). Ходы можно отыграть подряд, без ожидания соперника.`,
+      'Атаки запрещены, пока оба не завершат все ходы перемирия.',
+    );
+  } else {
+    state.log.push('Перемирие отключено — атаки разрешены с первого хода.');
+  }
+
+  if (gameSettings.startMode === 'standard') {
+    spawnStandardStart(state, 'p1', p1Base, tcStats.w, tcStats.h, players.p1.upgrades);
+    spawnStandardStart(state, 'p2', p2Base, tcStats.w, tcStats.h, players.p2.upgrades);
+    state.log.push('Стандартный старт: ферма, лесопилка, шахта, казарма и мушкетёр.');
+  }
 
   initExplored(state);
   syncWorkerAssignments(state);
+  rebuildAllRoadNetworks(state);
   return state;
 }
 
 function spawnUnit(type, owner, x, y, upgrades = {}) {
-  const stats = { ...UNIT_STATS[type] };
-  if (type === UNIT_TYPES.PIKEMAN && upgrades[UPGRADE_TYPES.SMITHY]) {
-    stats.hp += 1;
-  }
+  const hp = getSpawnUnitHp(type, owner, upgrades);
   return {
     id: uid('u'),
     type,
     owner,
     x,
     y,
-    hp: stats.hp,
-    maxHp: stats.hp,
+    hp,
+    maxHp: hp,
     moved: false,
+    acted: false,
     attacked: false,
+    defending: false,
+    roadsBuiltThisTurn: 0,
+    rallyTarget: null,
+    moveTarget: null,
   };
+}
+
+function processTurnMarches(state, playerId) {
+  const rallied = processRallyMoves(state, playerId, performWorkerAssign);
+  const marched = processMoveOrders(state, playerId);
+  if (rallied > 0) {
+    state.log.push(`Крестьяне движутся к точке сбора (${rallied}).`);
+  }
+  if (marched > 0) {
+    state.log.push(`Юниты идут к цели (${marched}).`);
+  }
+}
+
+function normalizeUnitFlags(unit) {
+  if (unit.acted === undefined) {
+    unit.acted = Boolean(unit.attacked);
+  }
+  if (unit.defending === undefined) {
+    unit.defending = false;
+  }
+  if (unit.rallyTarget === undefined) {
+    unit.rallyTarget = null;
+  }
+  if (unit.moveTarget === undefined) {
+    unit.moveTarget = null;
+  }
+  if (unit.roadsBuiltThisTurn === undefined) {
+    unit.roadsBuiltThisTurn = 0;
+  }
+}
+
+function normalizeAllUnits(state) {
+  for (const unit of state.units) {
+    normalizeUnitFlags(unit);
+  }
+}
+
+function resetPlayerTurnFlags(state, playerId) {
+  for (const unit of state.units) {
+    if (unit.owner !== playerId) continue;
+    normalizeUnitFlags(unit);
+    unit.moved = false;
+    unit.acted = false;
+    unit.roadsBuiltThisTurn = 0;
+    unit.attacked = false;
+    unit.defending = false;
+  }
+  for (const building of state.buildings) {
+    if (building.owner !== playerId) continue;
+    building.acted = false;
+  }
 }
 
 function resetTurnFlags(state) {
   for (const unit of state.units) {
+    normalizeUnitFlags(unit);
     unit.moved = false;
+    unit.acted = false;
+    unit.roadsBuiltThisTurn = 0;
     unit.attacked = false;
+    unit.defending = false;
   }
   for (const building of state.buildings) {
     building.acted = false;
@@ -333,7 +757,7 @@ function applyBuildingIncome(state, playerId) {
     if (building.owner !== playerId || building.hp <= 0) continue;
     if (!isWorkerBuilding(building.type)) continue;
 
-    const yieldPer = workerYieldPerPeasant(building.type);
+    const yieldPer = getWorkerYield(state, playerId, building.type);
     if (!yieldPer) continue;
 
     const workers = countActiveWorkers(state, building);
@@ -362,11 +786,17 @@ function isDamagedBuilding(building) {
   return building.hp > 0 && building.hp < buildingMaxHp(building);
 }
 
+function calendarTurn(state) {
+  if (isPeacePeriod(state)) return peaceCalendarTurn(state);
+  return state.turn;
+}
+
 function spawnSurvivalWave(state) {
   const scenario = getScenario(state.scenario);
   if (state.scenario !== SCENARIO_IDS.SURVIVAL) return;
   if (!state.vsAi) return;
-  if (state.turn % scenario.waveInterval !== 0 || state.turn === 0) return;
+  const turn = calendarTurn(state);
+  if (turn % scenario.waveInterval !== 0 || turn === 0) return;
 
   state.waveNumber += 1;
   const wave = state.waveNumber;
@@ -405,7 +835,28 @@ function checkScenarioWinner(state) {
   }
 }
 
+export function countCombatUnits(state, playerId) {
+  return state.units.filter(
+    (u) => u.owner === playerId && u.hp > 0 && isCombatUnit(u.type),
+  ).length;
+}
+
+function checkBattleWinner(state) {
+  for (const playerId of ['p1', 'p2']) {
+    if (countCombatUnits(state, playerId) === 0) {
+      state.winner = playerId === 'p1' ? 'p2' : 'p1';
+      state.log.push(`${state.players[state.winner].name} уничтожили армию противника!`);
+      return;
+    }
+  }
+}
+
 function checkWinner(state) {
+  if (state.scenario === SCENARIO_IDS.BATTLE) {
+    checkBattleWinner(state);
+    return;
+  }
+
   for (const playerId of ['p1', 'p2']) {
     const town = state.buildings.find(
       (b) => b.owner === playerId && b.type === BUILDING_TYPES.TOWN_CENTER && b.hp > 0,
@@ -420,31 +871,89 @@ function checkWinner(state) {
   if (!state.winner) checkScenarioWinner(state);
 }
 
-function beginTurn(state) {
-  const player = state.players[state.currentPlayer];
-  player.resources.gold += TURN_INCOME.gold;
-  player.resources.food += TURN_INCOME.food;
-  player.resources.wood += TURN_INCOME.wood;
-  trackGoldIncome(state, state.currentPlayer, TURN_INCOME.gold);
-  applyBuildingIncome(state, state.currentPlayer);
-  syncWorkerAssignments(state);
-  resetTurnFlags(state);
-  const rallied = processRallyMoves(state, state.currentPlayer, performWorkerAssign);
-  if (rallied > 0) {
-    state.log.push(`Крестьяне движутся к точке сбора (${rallied}).`);
+function applyRoundIncome(state, playerId) {
+  const player = state.players[playerId];
+  const income = resolveTurnIncome(state.gameSettings);
+  const nationBonus = getNationTurnIncomeBonus(state.players[playerId]?.nationId);
+  player.resources.gold += income.gold + (nationBonus.gold || 0);
+  player.resources.food += income.food + (nationBonus.food || 0);
+  player.resources.wood += income.wood + (nationBonus.wood || 0);
+  trackGoldIncome(state, playerId, income.gold + (nationBonus.gold || 0));
+  applyBuildingIncome(state, playerId);
+}
+
+function updateVisionForPlayer(state, playerId) {
+  const { explored } = computeVision(state, playerId);
+  state.explored[playerId] = [...explored];
+}
+
+function updateVisionBoth(state) {
+  for (const playerId of ['p1', 'p2']) {
+    updateVisionForPlayer(state, playerId);
   }
+}
+
+function finishPlayerPeaceTurn(next, playerId) {
+  const limit = peaceTurnLimit(next);
+  const used = playerPeaceTurnsUsed(next, playerId);
+  if (used >= limit) {
+    return { ok: false, error: 'Вы уже использовали все ходы перемирия.' };
+  }
+
+  if (!next.peaceTurnsUsed) next.peaceTurnsUsed = { p1: 0, p2: 0 };
+  next.peaceTurnsUsed[playerId] = used + 1;
+
+  applyRoundIncome(next, playerId);
+  resetPlayerTurnFlags(next, playerId);
+  syncWorkerAssignments(next);
+
+  processTurnMarches(next, playerId);
+  spawnSurvivalWave(next);
+  updateVisionForPlayer(next, playerId);
+
+  const remaining = limit - next.peaceTurnsUsed[playerId];
+  if (remaining > 0) {
+    next.log.push(
+      `${next.players[playerId].name}: перемирие (${remaining} ход${remaining === 1 ? '' : remaining < 5 ? 'а' : 'ов'} осталось).`,
+    );
+  } else {
+    next.log.push(`${next.players[playerId].name} завершили все ходы перемирия.`);
+  }
+
+  if (isWarPhase(next)) {
+    transitionToWar(next);
+  }
+
+  return { ok: true };
+}
+
+function transitionToWar(next) {
+  next.turn = peaceTurnLimit(next) + 1;
+  next.currentPlayer = 'p1';
+  resetTurnFlags(next);
+  syncWorkerAssignments(next);
+  applyRoundIncome(next, 'p1');
+  processTurnMarches(next, 'p1');
+  spawnSurvivalWave(next);
+  updateVisionForPlayer(next, 'p1');
+  next.log.push(`Перемирие окончено! Ход ${next.turn}: ${next.players.p1.name}.`);
+  checkScenarioWinner(next);
+}
+
+function beginTurn(state) {
+  resetTurnFlags(state);
+  applyRoundIncome(state, state.currentPlayer);
+  syncWorkerAssignments(state);
+  processTurnMarches(state, state.currentPlayer);
   spawnSurvivalWave(state);
-  state.log.push(`Ход ${state.turn}: ${player.name}.`);
-
-  const { explored } = computeVision(state, state.currentPlayer);
-  state.explored[state.currentPlayer] = [...explored];
-
+  state.log.push(`Ход ${state.turn}: ${state.players[state.currentPlayer].name}.`);
+  updateVisionForPlayer(state, state.currentPlayer);
   checkScenarioWinner(state);
 }
 
 export function getLegalMoves(state, unitId) {
   const unit = state.units.find((u) => u.id === unitId);
-  if (!unit || unit.owner !== state.currentPlayer || unit.moved || unit.hp <= 0) {
+  if (!unit || !isActivePlayer(state, unit.owner) || unit.moved || unit.hp <= 0) {
     return [];
   }
   if (unit.type === UNIT_TYPES.PEASANT && isPeasantAssigned(state, unitId)) {
@@ -452,12 +961,23 @@ export function getLegalMoves(state, unitId) {
   }
 
   const stats = getEffectiveUnitStats(state, unit);
-  const costs = reachableTiles(state.map, unit.x, unit.y, stats.move, state.buildings);
+  const allowCell = isPeacePeriod(state) ? peaceCellFilter(state, unit.owner) : null;
+  const roadTiles = playerRoadSet(state, unit.owner);
+  const costs = reachableTiles(
+    state.map,
+    unit.x,
+    unit.y,
+    stats.move,
+    state.buildings,
+    allowCell,
+    roadTiles,
+  );
   const moves = [];
 
   for (const [key, cost] of costs.entries()) {
     if (cost === 0) continue;
     const [x, y] = key.split(',').map(Number);
+    if (isPeacePeriod(state) && !isCellInPeaceZone(state, unit.owner, x, y)) continue;
     const occupiedByOther = state.units.some(
       (u) => u.id !== unit.id && u.x === x && u.y === y && isUnitVisibleOnMap(u),
     );
@@ -481,21 +1001,28 @@ export function getLegalMoves(state, unitId) {
 
 export function getLegalAttacks(state, unitId) {
   const unit = state.units.find((u) => u.id === unitId);
-  if (!unit || unit.owner !== state.currentPlayer || unit.attacked || unit.hp <= 0) {
+  if (
+    !unit ||
+    !isActivePlayer(state, unit.owner) ||
+    unit.acted ||
+    unit.hp <= 0 ||
+    isPeacePeriod(state)
+  ) {
     return [];
   }
 
   const stats = getEffectiveUnitStats(state, unit);
+  const range = getAttackRange(state, unit);
   const targets = [];
 
   for (const other of state.units) {
     if (other.owner === unit.owner || other.hp <= 0) continue;
-    if (manhattan(unit, other) <= stats.range) targets.push({ targetId: other.id, kind: 'unit' });
+    if (manhattan(unit, other) <= range) targets.push({ targetId: other.id, kind: 'unit' });
   }
 
   for (const building of state.buildings) {
     if (building.owner === unit.owner || building.hp <= 0) continue;
-    if (minDistanceToBuilding(unit.x, unit.y, building) <= stats.range) {
+    if (minDistanceToBuilding(unit.x, unit.y, building) <= range) {
       targets.push({ targetId: building.id, kind: 'building' });
     }
   }
@@ -503,20 +1030,126 @@ export function getLegalAttacks(state, unitId) {
   return targets;
 }
 
-export function getLegalRepairs(state, peasantId) {
+export function getLegalDefend(state, unitId) {
+  const unit = state.units.find((u) => u.id === unitId);
+  if (
+    !unit ||
+    !isActivePlayer(state, unit.owner) ||
+    unit.acted ||
+    unit.hp <= 0 ||
+    unit.defending ||
+    !isCombatUnit(unit.type) ||
+    isPeacePeriod(state)
+  ) {
+    return [];
+  }
+  return [{ unitId: unit.id }];
+}
+
+export function peasantCanBuildRoad(peasant) {
+  if (!peasant || peasant.type !== UNIT_TYPES.PEASANT || peasant.hp <= 0) return false;
+  if (peasant.acted) return false;
+  return (peasant.roadsBuiltThisTurn || 0) < ROADS_PER_PEASANT_TURN;
+}
+
+export function getLegalRoadSites(state, peasantId) {
   const peasant = state.units.find((u) => u.id === peasantId);
   if (
     !peasant ||
-    peasant.owner !== state.currentPlayer ||
+    !isActivePlayer(state, peasant.owner) ||
     peasant.type !== UNIT_TYPES.PEASANT ||
-    peasant.moved ||
+    !peasantCanBuildRoad(peasant) ||
     peasant.hp <= 0 ||
     isPeasantAssigned(state, peasantId)
   ) {
     return [];
   }
 
-  const resources = state.players[state.currentPlayer].resources;
+  const resources = state.players[peasant.owner].resources;
+  if (!canAfford(resources, ROAD_BUILD_COST)) return [];
+
+  const sites = [];
+  const seen = new Set();
+  for (const n of neighbors8(peasant.x, peasant.y)) {
+    const key = `${n.x},${n.y}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!canPlaceRoad(state, peasant.owner, n.x, n.y)) continue;
+    sites.push({ x: n.x, y: n.y });
+  }
+  return sites;
+}
+
+export function getLegalBuildSites(state, peasantId, buildingType) {
+  const peasant = state.units.find((u) => u.id === peasantId);
+  if (
+    !peasant ||
+    !isActivePlayer(state, peasant.owner) ||
+    peasant.type !== UNIT_TYPES.PEASANT ||
+    peasant.acted ||
+    peasant.hp <= 0 ||
+    isPeasantAssigned(state, peasantId)
+  ) {
+    return [];
+  }
+  if (!BUILD_COSTS[buildingType]) return [];
+
+  const resources = state.players[peasant.owner].resources;
+  const buildCost = getBuildingCost(state, peasant.owner, buildingType);
+  if (!buildCost || !canAfford(resources, buildCost)) return [];
+
+  const { w, h } = BUILDING_STATS[buildingType];
+  const sites = [];
+  const seen = new Set();
+  const placeOpts = {
+    ownerId: peasant.owner,
+    buildRadius: state.gameSettings?.buildRadius ?? 2,
+    state,
+  };
+
+  for (const anchor of buildAnchorsNearPeasant(peasant.x, peasant.y, buildingType)) {
+    for (let ay = anchor.y - h + 1; ay <= anchor.y; ay += 1) {
+      for (let ax = anchor.x - w + 1; ax <= anchor.x; ax += 1) {
+        const key = `${ax},${ay}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!canPlaceFootprint(state.map, state.buildings, state.units, ax, ay, buildingType, placeOpts)) {
+          continue;
+        }
+        if (
+          isPeacePeriod(state) &&
+          !footprintInPeaceZone(state, peasant.owner, buildingType, ax, ay)
+        ) {
+          continue;
+        }
+        const buildTarget = { type: buildingType, x: ax, y: ay };
+        if (buildingType === BUILDING_TYPES.GOLD_MINE) {
+          if (!isNearPeasantForBuild(peasant.x, peasant.y, buildTarget)) continue;
+        } else if (!isNearPeasantForBuild(peasant.x, peasant.y, buildTarget)) {
+          continue;
+        }
+        sites.push({ x: ax, y: ay });
+      }
+    }
+  }
+
+  return sites;
+}
+
+export function getLegalRepairs(state, peasantId) {
+  const peasant = state.units.find((u) => u.id === peasantId);
+  if (
+    !peasant ||
+    !isActivePlayer(state, peasant.owner) ||
+    peasant.type !== UNIT_TYPES.PEASANT ||
+    peasant.acted ||
+    peasant.hp <= 0 ||
+    isPeasantAssigned(state, peasantId)
+  ) {
+    return [];
+  }
+
+  const resources = state.players[peasant.owner].resources;
   if (!canAfford(resources, REPAIR_COST)) return [];
 
   const repairs = [];
@@ -533,7 +1166,7 @@ export function getRepairsForBuilding(state, buildingId, playerId) {
   if (
     !building ||
     building.owner !== playerId ||
-    building.owner !== state.currentPlayer ||
+    !isActivePlayer(state, playerId) ||
     !isDamagedBuilding(building)
   ) {
     return [];
@@ -547,7 +1180,7 @@ export function getRepairsForBuilding(state, buildingId, playerId) {
     if (
       peasant.owner !== playerId ||
       peasant.type !== UNIT_TYPES.PEASANT ||
-      peasant.moved ||
+      peasant.acted ||
       peasant.hp <= 0 ||
       isPeasantAssigned(state, peasant.id)
     ) {
@@ -563,9 +1196,9 @@ export function getLegalWorkerAssigns(state, peasantId) {
   const peasant = state.units.find((u) => u.id === peasantId);
   if (
     !peasant ||
-    peasant.owner !== state.currentPlayer ||
+    !isActivePlayer(state, peasant.owner) ||
     peasant.type !== UNIT_TYPES.PEASANT ||
-    peasant.moved ||
+    peasant.acted ||
     peasant.hp <= 0 ||
     isPeasantAssigned(state, peasantId)
   ) {
@@ -585,7 +1218,7 @@ export function getLegalWorkerAssigns(state, peasantId) {
 
 export function getLegalWorkerUnassigns(state, peasantId) {
   const peasant = state.units.find((u) => u.id === peasantId);
-  if (!peasant || peasant.owner !== state.currentPlayer || peasant.hp <= 0) {
+  if (!peasant || !isActivePlayer(state, peasant.owner) || peasant.hp <= 0) {
     return [];
   }
   const building = findPeasantAssignment(state, peasantId);
@@ -609,7 +1242,7 @@ export function getWorkersForBuilding(state, buildingId, playerId) {
     .map((id) => state.units.find((u) => u.id === id))
     .filter((u) => u && u.hp > 0);
   const activeWorkers = countActiveWorkers(state, building);
-  const canAssign = building.owner === state.currentPlayer;
+  const canAssign = building.owner === playerId && isActivePlayer(state, playerId);
 
   const assignable = [];
   if (canAssign && countActiveWorkers(state, building) < workerCapacity(state, building)) {
@@ -617,7 +1250,7 @@ export function getWorkersForBuilding(state, buildingId, playerId) {
       if (
         peasant.owner !== playerId ||
         peasant.type !== UNIT_TYPES.PEASANT ||
-        peasant.moved ||
+        peasant.acted ||
         peasant.hp <= 0 ||
         isPeasantAssigned(state, peasant.id)
       ) {
@@ -643,13 +1276,14 @@ export function getWorkersForBuilding(state, buildingId, playerId) {
 
 export function getLegalUpgrades(state, buildingId, playerId) {
   const building = state.buildings.find((b) => b.id === buildingId);
+  const allowedTypes = UPGRADES_BY_BUILDING[building?.type];
   if (
     !building ||
+    !allowedTypes?.length ||
     building.owner !== playerId ||
-    building.type !== BUILDING_TYPES.TOWN_CENTER ||
     building.hp <= 0 ||
     building.acted ||
-    playerId !== state.currentPlayer
+    !isActivePlayer(state, playerId)
   ) {
     return [];
   }
@@ -658,9 +1292,10 @@ export function getLegalUpgrades(state, buildingId, playerId) {
   const resources = state.players[playerId].resources;
   const options = [];
 
-  for (const [type, cost] of Object.entries(UPGRADE_COSTS)) {
+  for (const type of allowedTypes) {
     if (upgrades[type]) continue;
-    if (!canAfford(resources, cost)) continue;
+    const cost = getUpgradeCost(state, playerId, type);
+    if (!cost || !canAfford(resources, cost)) continue;
     options.push({ upgradeType: type, cost, info: UPGRADE_INFO[type] });
   }
   return options;
@@ -668,13 +1303,15 @@ export function getLegalUpgrades(state, buildingId, playerId) {
 
 function recruitAllowed(state, building, unitType, playerId) {
   const upgrades = state.players[playerId].upgrades;
+  const nationId = state.players[playerId]?.nationId;
   const base = {
     [BUILDING_TYPES.TOWN_CENTER]: [UNIT_TYPES.PEASANT],
     [BUILDING_TYPES.BARRACKS]: [
       UNIT_TYPES.MUSKETEER,
       UNIT_TYPES.PIKEMAN,
-      UNIT_TYPES.PEASANT,
-      ...(upgrades[UPGRADE_TYPES.GRENADE_TECH] ? [UNIT_TYPES.GRENADIER] : []),
+      ...(upgrades[UPGRADE_TYPES.GRENADE_TECH] || nationGrantsGrenadiers(nationId)
+        ? [UNIT_TYPES.GRENADIER]
+        : []),
     ],
     [BUILDING_TYPES.STABLE]: [
       UNIT_TYPES.COSSACK,
@@ -712,36 +1349,131 @@ function performWorkerAssign(next, peasant, building) {
   );
 }
 
+function applyDamageToUnit(state, attackerName, target, rawDamage) {
+  let damage = rawDamage;
+  if (target.defending) {
+    const nationMult = nationDefendDamageTakenMult(state.players[target.owner]?.nationId);
+    const mult = nationMult ?? DEFEND_DAMAGE_TAKEN_MULT;
+    damage = Math.max(1, Math.round(damage * mult));
+  }
+  const reduction = getIncomingDamageReduction(state, target);
+  if (reduction > 0) {
+    damage = Math.max(1, damage - reduction);
+  }
+  resolveUnitDamage(state, attackerName, target, damage);
+}
+
+function resolveBuildingDamage(state, attackerName, target, damage) {
+  target.hp -= damage;
+  const bName = BUILDING_STATS[target.type].name;
+  if (target.hp <= 0) state.log.push(`${attackerName} разрушил ${bName}.`);
+  else state.log.push(`${attackerName} повредил ${bName} (−${damage} HP).`);
+  syncWorkerAssignments(state);
+  checkWinner(state);
+}
+
+function resolveUnitDamage(state, attackerName, target, damage) {
+  target.hp -= damage;
+  if (target.hp <= 0) {
+    state.log.push(`${attackerName} уничтожил ${UNIT_STATS[target.type].name}.`);
+  } else {
+    state.log.push(`${attackerName} ранил ${UNIT_STATS[target.type].name} (−${damage} HP).`);
+  }
+  syncWorkerAssignments(state);
+  checkWinner(state);
+}
+
+function towerTargetsInRange(state, tower, ownerId) {
+  const stats = BUILDING_STATS[tower.type];
+  if (!stats?.attack || !stats?.range) return [];
+
+  const cells = footprintCells(tower);
+  const targets = [];
+
+  for (const other of state.units) {
+    if (other.owner === ownerId || other.hp <= 0) continue;
+    for (const cell of cells) {
+      if (manhattan(cell, other) <= stats.range) {
+        targets.push({ kind: 'unit', entity: other, dist: manhattan(cell, other) });
+        break;
+      }
+    }
+  }
+
+  for (const building of state.buildings) {
+    if (building.owner === ownerId || building.hp <= 0) continue;
+    for (const cell of cells) {
+      if (minDistanceToBuilding(cell.x, cell.y, building) <= stats.range) {
+        targets.push({
+          kind: 'building',
+          entity: building,
+          dist: minDistanceToBuilding(cell.x, cell.y, building),
+        });
+        break;
+      }
+    }
+  }
+
+  targets.sort((a, b) => a.dist - b.dist);
+  return targets;
+}
+
+function resolveTowerFire(state, playerId) {
+  if (isPeacePeriod(state)) return;
+
+  for (const tower of state.buildings) {
+    if (tower.owner !== playerId || tower.hp <= 0) continue;
+    const stats = BUILDING_STATS[tower.type];
+    if (!stats?.attack) continue;
+
+    const targets = towerTargetsInRange(state, tower, playerId);
+    if (targets.length === 0) continue;
+
+    const pick = targets[0];
+    const damage = stats.attack;
+    const towerName = BUILDING_STATS[tower.type].name;
+
+    if (pick.kind === 'unit') {
+      applyDamageToUnit(state, towerName, pick.entity, damage);
+    } else {
+      resolveBuildingDamage(state, towerName, pick.entity, damage);
+    }
+  }
+}
+
 function resolveAttack(state, attacker, target, targetKind) {
   const stats = getEffectiveUnitStats(state, attacker);
   let damage = stats.attack;
+  if (attacker.defending) {
+    damage = Math.max(1, Math.round(damage * DEFEND_DAMAGE_DEALT_MULT));
+  }
+  if (attacker.moved && isCombatUnit(attacker.type)) {
+    damage += nationStrikeAfterMoveBonus(state.players[attacker.owner]?.nationId);
+  }
 
   if (targetKind === 'unit') {
-    damage = Math.round(damage * combatMultiplier(attacker.type, target.type));
-    target.hp -= damage;
-    if (target.hp <= 0) {
-      state.log.push(`${UNIT_STATS[attacker.type].name} уничтожил ${UNIT_STATS[target.type].name}.`);
-    } else {
-      state.log.push(
-        `${UNIT_STATS[attacker.type].name} ранил ${UNIT_STATS[target.type].name} (−${damage} HP).`,
-      );
-    }
+    damage = Math.round(damage * combatMultiplier(state, attacker.type, target.type, attacker.owner));
+    applyDamageToUnit(state, UNIT_STATS[attacker.type].name, target, damage);
   } else {
-    target.hp -= damage;
-    const bName = BUILDING_STATS[target.type].name;
-    if (target.hp <= 0) state.log.push(`${UNIT_STATS[attacker.type].name} разрушил ${bName}.`);
-    else state.log.push(`${UNIT_STATS[attacker.type].name} повредил ${bName} (−${damage} HP).`);
+    resolveBuildingDamage(state, UNIT_STATS[attacker.type].name, target, damage);
   }
 
   if (stats.splash) {
     for (const near of state.units) {
       if (near.id === target.id || near.hp <= 0) continue;
       if (manhattan(target, near) === 1) {
-        near.hp -= Math.round(damage * 0.5);
+        applyDamageToUnit(
+          state,
+          UNIT_STATS[attacker.type].name,
+          near,
+          Math.round(damage * 0.5),
+        );
       }
     }
   }
 
+  attacker.defending = false;
+  attacker.acted = true;
   attacker.attacked = true;
   syncWorkerAssignments(state);
   checkWinner(state);
@@ -749,7 +1481,9 @@ function resolveAttack(state, attacker, target, targetKind) {
 
 export function applyAction(state, playerId, action) {
   if (state.winner) return { ok: false, error: 'Игра уже окончена.' };
-  if (playerId !== state.currentPlayer) return { ok: false, error: 'Сейчас не ваш ход.' };
+  if (!isActivePlayer(state, playerId)) {
+    return { ok: false, error: isPeacePeriod(state) ? 'Ожидайте соперника — ваши ходы перемирия закончены.' : 'Сейчас не ваш ход.' };
+  }
 
   const next = structuredClone(state);
 
@@ -764,6 +1498,9 @@ export function applyAction(state, playerId, action) {
       unit.x = action.x;
       unit.y = action.y;
       unit.moved = true;
+      unit.defending = false;
+      unit.rallyTarget = null;
+      unit.moveTarget = null;
       const workBuilding = findWorkBuildingAtCell(next, unit, action.x, action.y);
       if (unit.type === UNIT_TYPES.PEASANT && workBuilding) {
         performWorkerAssign(next, unit, workBuilding);
@@ -783,6 +1520,16 @@ export function applyAction(state, playerId, action) {
           ? next.units.find((u) => u.id === action.targetId)
           : next.buildings.find((b) => b.id === action.targetId);
       resolveAttack(next, unit, target, pick.kind);
+      break;
+    }
+    case 'defend': {
+      const unit = next.units.find((u) => u.id === action.unitId);
+      if (!unit) return { ok: false, error: 'Юнит не найден.' };
+      const legal = getLegalDefend(next, unit.id);
+      if (!legal.length) return { ok: false, error: 'Нельзя держать позицию.' };
+      unit.defending = true;
+      unit.acted = true;
+      next.log.push(`${UNIT_STATS[unit.type].name} держит позицию (−50% получаемого и наносимого урона).`);
       break;
     }
     case 'recruit': {
@@ -811,6 +1558,9 @@ export function applyAction(state, playerId, action) {
       if (!spawn) {
         return { ok: false, error: 'Нет места для появления юнита.' };
       }
+      if (isPeacePeriod(next) && !isCellInPeaceZone(next, playerId, spawn.x, spawn.y)) {
+        return { ok: false, error: 'В перемирие нельзя выставлять юнитов за линией фронта.' };
+      }
 
       spend(resources, cost);
       const unit = spawnUnit(
@@ -821,15 +1571,67 @@ export function applyAction(state, playerId, action) {
         next.players[playerId].upgrades,
       );
       next.units.push(unit);
-      if (!townPeasant) {
+      if (townPeasant) {
+        if (!rallySpawn) {
+          applyRallyToNewPeasant(unit, building);
+          if (unit.rallyTarget) {
+            stepPeasantTowardRally(next, unit, performWorkerAssign);
+          }
+        }
+      } else {
         building.acted = true;
-      } else if (!rallySpawn) {
-        applyRallyToNewPeasant(unit, building);
-        if (unit.rallyTarget) {
-          stepPeasantTowardRally(next, unit, performWorkerAssign);
+        if (!rallySpawn) {
+          applyRecruitMoveOrder(unit, building);
         }
       }
       next.log.push(`Нанят ${UNIT_STATS[action.unitType].name}.`);
+      break;
+    }
+    case 'recruit_squad': {
+      const building = next.buildings.find((b) => b.id === action.buildingId);
+      if (!building || building.owner !== playerId) {
+        return { ok: false, error: 'Здание недоступно.' };
+      }
+      if (building.acted) {
+        return { ok: false, error: 'Здание уже действовало в этом ходу.' };
+      }
+
+      const legal = getLegalRecruitSquads(next, building.id, playerId, {
+        recruitAllowed,
+        getRecruitCost,
+        countPopulation,
+        maxPopulation,
+      });
+      const pick = legal.find((s) => s.squadId === action.squadId);
+      if (!pick) return { ok: false, error: 'Отряд недоступен.' };
+
+      const resources = next.players[playerId].resources;
+      spend(resources, pick.cost);
+      building.acted = true;
+
+      const names = [];
+      for (let i = 0; i < pick.units.length; i += 1) {
+        const unitType = pick.units[i];
+        const spawn = pick.spawns[i];
+        const unit = spawnUnit(
+          unitType,
+          playerId,
+          spawn.x,
+          spawn.y,
+          next.players[playerId].upgrades,
+        );
+        next.units.push(unit);
+        const buildingRally = getBuildingRally(building);
+        const spawnedOnRally =
+          buildingRally &&
+          spawn.x === buildingRally.x &&
+          spawn.y === buildingRally.y;
+        if (!spawnedOnRally) {
+          applyRecruitMoveOrder(unit, building);
+        }
+        names.push(UNIT_STATS[unitType].name);
+      }
+      next.log.push(`Нанят отряд: ${names.join(', ')}.`);
       break;
     }
     case 'set_rally': {
@@ -837,15 +1639,17 @@ export function applyAction(state, playerId, action) {
       if (!building || building.owner !== playerId) {
         return { ok: false, error: 'Здание недоступно.' };
       }
-      if (building.type !== BUILDING_TYPES.TOWN_CENTER) {
-        return { ok: false, error: 'Точку сбора ставит ратуша.' };
+      if (!isRecruitBuilding(building.type)) {
+        return { ok: false, error: 'Точку сбора можно ставить только у зданий найма.' };
       }
       if (!isValidRallyTarget(next, playerId, action.x, action.y)) {
         return { ok: false, error: 'Нельзя поставить точку сбора здесь.' };
       }
       building.rally = { x: action.x, y: action.y };
-      const targetBuilding = buildingAt(next.buildings, action.x, action.y);
-      if (targetBuilding && isWorkerBuilding(targetBuilding.type)) {
+      const targetBuilding = workerBuildingAtRallyCell(next, playerId, action.x, action.y);
+      if (building.type !== BUILDING_TYPES.TOWN_CENTER) {
+        next.log.push(`Точка сбора у ${BUILDING_STATS[building.type].name}: (${action.x}, ${action.y}).`);
+      } else if (targetBuilding) {
         next.log.push(
           `Точка сбора: ${BUILDING_STATS[targetBuilding.type].name} — новые крестьяне пойдут работать.`,
         );
@@ -859,21 +1663,60 @@ export function applyAction(state, playerId, action) {
       if (!building || building.owner !== playerId) {
         return { ok: false, error: 'Здание недоступно.' };
       }
-      if (building.type !== BUILDING_TYPES.TOWN_CENTER) {
-        return { ok: false, error: 'Точку сбора снимает ратуша.' };
+      if (!isRecruitBuilding(building.type)) {
+        return { ok: false, error: 'Точку сбора можно снять только у зданий найма.' };
       }
       delete building.rally;
       next.log.push('Точка сбора снята.');
       break;
     }
-    case 'cancel_rally_march': {
+    case 'cancel_rally_march':
+    case 'cancel_march': {
       const unit = next.units.find((u) => u.id === action.unitId);
       if (!unit) return { ok: false, error: 'Юнит не найден.' };
-      if (!canCancelRallyMarch(next, unit.id)) {
-        return { ok: false, error: 'Нельзя отменить марш к точке сбора.' };
+      if (!canCancelMarch(next, unit.id)) {
+        return { ok: false, error: 'Нельзя отменить марш.' };
       }
+      const hadRally = Boolean(unit.rallyTarget);
+      const hadMove = Boolean(unit.moveTarget);
       unit.rallyTarget = null;
-      next.log.push(`${UNIT_STATS[unit.type].name} больше не идёт к точке сбора.`);
+      unit.moveTarget = null;
+      if (hadRally) {
+        next.log.push(`${UNIT_STATS[unit.type].name} больше не идёт к точке сбора.`);
+      } else if (hadMove) {
+        next.log.push(`${UNIT_STATS[unit.type].name} больше не идёт к цели.`);
+      }
+      break;
+    }
+    case 'set_move_order': {
+      const unit = next.units.find((u) => u.id === action.unitId);
+      if (!unit || unit.owner !== playerId) {
+        return { ok: false, error: 'Юнит недоступен.' };
+      }
+      if (unit.acted) return { ok: false, error: 'Юнит уже использовал действие.' };
+      if (unit.type === UNIT_TYPES.PEASANT && isPeasantAssigned(next, unit.id)) {
+        return { ok: false, error: 'Крестьянин занят на добыче.' };
+      }
+      if (!isValidMoveOrderTarget(next, playerId, unit, action.x, action.y)) {
+        return { ok: false, error: 'Нельзя идти сюда.' };
+      }
+      unit.moveTarget = { x: action.x, y: action.y };
+      unit.rallyTarget = null;
+      unit.defending = false;
+      unit.acted = true;
+      next.log.push(
+        `${UNIT_STATS[unit.type].name} идёт к (${action.x}, ${action.y}) — по ${UNIT_STATS[unit.type].move} кл./ход.`,
+      );
+      break;
+    }
+    case 'cancel_move_order': {
+      const unit = next.units.find((u) => u.id === action.unitId);
+      if (!unit) return { ok: false, error: 'Юнит не найден.' };
+      if (!canCancelMoveOrder(next, unit.id)) {
+        return { ok: false, error: 'Нет приказа на перемещение.' };
+      }
+      unit.moveTarget = null;
+      next.log.push(`${UNIT_STATS[unit.type].name} больше не идёт к цели.`);
       break;
     }
     case 'upgrade': {
@@ -881,8 +1724,8 @@ export function applyAction(state, playerId, action) {
       if (!building || building.owner !== playerId) {
         return { ok: false, error: 'Здание недоступно.' };
       }
-      if (building.type !== BUILDING_TYPES.TOWN_CENTER) {
-        return { ok: false, error: 'Улучшения покупаются в ратуше.' };
+      if (!UPGRADES_BY_BUILDING[building.type]) {
+        return { ok: false, error: 'Улучшения недоступны в этом здании.' };
       }
       if (building.acted) return { ok: false, error: 'Ратуша уже действовала в этом ходу.' };
 
@@ -894,15 +1737,7 @@ export function applyAction(state, playerId, action) {
       spend(resources, pick.cost);
       next.players[playerId].upgrades[action.upgradeType] = true;
       building.acted = true;
-
-      if (action.upgradeType === UPGRADE_TYPES.SMITHY) {
-        for (const u of next.units) {
-          if (u.owner === playerId && u.type === UNIT_TYPES.PIKEMAN && u.hp > 0) {
-            u.maxHp += 1;
-            u.hp += 1;
-          }
-        }
-      }
+      applyUpgradeRetroactive(next, playerId, action.upgradeType);
 
       next.log.push(`Куплено улучшение: ${UPGRADE_INFO[action.upgradeType].name}.`);
       break;
@@ -912,15 +1747,26 @@ export function applyAction(state, playerId, action) {
       if (!peasant || peasant.type !== UNIT_TYPES.PEASANT) {
         return { ok: false, error: 'Нужен крестьянин.' };
       }
-      if (peasant.moved) return { ok: false, error: 'Крестьянин уже действовал.' };
+      if (peasant.acted) return { ok: false, error: 'Крестьянин уже использовал действие.' };
       if (!BUILD_COSTS[action.buildingType]) return { ok: false, error: 'Неизвестное здание.' };
 
       const resources = next.players[playerId].resources;
-      if (!canAfford(resources, BUILD_COSTS[action.buildingType])) {
+      const buildCost = getBuildingCost(next, playerId, action.buildingType);
+      if (!buildCost || !canAfford(resources, buildCost)) {
         return { ok: false, error: 'Недостаточно ресурсов.' };
       }
-      if (!canPlaceFootprint(next.map, next.buildings, next.units, action.x, action.y, action.buildingType)) {
+      if (!canPlaceFootprint(next.map, next.buildings, next.units, action.x, action.y, action.buildingType, {
+        ownerId: playerId,
+        buildRadius: next.gameSettings?.buildRadius ?? 2,
+        state: next,
+      })) {
         return { ok: false, error: 'Нельзя построить здесь.' };
+      }
+      if (
+        isPeacePeriod(next) &&
+        !footprintInPeaceZone(next, playerId, action.buildingType, action.x, action.y)
+      ) {
+        return { ok: false, error: 'В перемирие нельзя строить за линией фронта.' };
       }
       const buildTarget = { type: action.buildingType, x: action.x, y: action.y };
       if (action.buildingType === BUILDING_TYPES.GOLD_MINE) {
@@ -931,7 +1777,7 @@ export function applyAction(state, playerId, action) {
         return { ok: false, error: 'Слишком далеко от крестьянина.' };
       }
 
-      spend(resources, BUILD_COSTS[action.buildingType]);
+      spend(resources, buildCost);
       next.buildings.push({
         id: uid('b'),
         type: action.buildingType,
@@ -943,8 +1789,33 @@ export function applyAction(state, playerId, action) {
         workers: isWorkerBuilding(action.buildingType) ? [] : undefined,
         fields: action.buildingType === BUILDING_TYPES.FARM ? [] : undefined,
       });
-      peasant.moved = true;
+      peasant.acted = true;
       next.log.push(`Построена ${BUILDING_STATS[action.buildingType].name}.`);
+      rebuildRoadNetwork(next, playerId);
+      break;
+    }
+    case 'build_road': {
+      const peasant = next.units.find((u) => u.id === action.peasantId);
+      if (!peasant || peasant.type !== UNIT_TYPES.PEASANT) {
+        return { ok: false, error: 'Нужен крестьянин.' };
+      }
+      if (!peasantCanBuildRoad(peasant)) {
+        return { ok: false, error: 'Крестьянин уже проложил дороги в этом ходу.' };
+      }
+      if (!canAfford(next.players[playerId].resources, ROAD_BUILD_COST)) {
+        return { ok: false, error: 'Недостаточно ресурсов.' };
+      }
+      const legal = getLegalRoadSites(next, peasant.id);
+      if (!legal.some((s) => s.x === action.x && s.y === action.y)) {
+        return { ok: false, error: 'Нельзя проложить дорогу здесь.' };
+      }
+      spend(next.players[playerId].resources, ROAD_BUILD_COST);
+      addManualRoadTile(next, playerId, action.x, action.y);
+      peasant.roadsBuiltThisTurn = (peasant.roadsBuiltThisTurn || 0) + 1;
+      if (peasant.roadsBuiltThisTurn >= ROADS_PER_PEASANT_TURN) {
+        peasant.acted = true;
+      }
+      next.log.push('Проложена дорога.');
       break;
     }
     case 'repair': {
@@ -962,7 +1833,7 @@ export function applyAction(state, playerId, action) {
       const maxHp = buildingMaxHp(building);
       const before = building.hp;
       building.hp = Math.min(maxHp, building.hp + REPAIR_HP_GAIN);
-      peasant.moved = true;
+      peasant.acted = true;
       next.log.push(
         `${BUILDING_STATS[building.type].name} отремонтирована (+${building.hp - before} HP).`,
       );
@@ -980,6 +1851,7 @@ export function applyAction(state, playerId, action) {
       const building = next.buildings.find((b) => b.id === action.buildingId);
       if (!building) return { ok: false, error: 'Здание не найдено.' };
       performWorkerAssign(next, peasant, building);
+      peasant.acted = true;
       break;
     }
     case 'expand_farm': {
@@ -1016,9 +1888,16 @@ export function applyAction(state, playerId, action) {
       break;
     }
     case 'end_turn': {
-      next.currentPlayer = next.currentPlayer === 'p1' ? 'p2' : 'p1';
-      if (next.currentPlayer === 'p1') next.turn += 1;
-      beginTurn(next);
+      if (isPeacePeriod(next)) {
+        const result = finishPlayerPeaceTurn(next, playerId);
+        if (!result.ok) return result;
+      } else {
+        resolveTowerFire(next, playerId);
+        next.currentPlayer = next.currentPlayer === 'p1' ? 'p2' : 'p1';
+        if (next.currentPlayer === 'p1') next.turn += 1;
+        beginTurn(next);
+      }
+      checkWinner(next);
       break;
     }
     default:
@@ -1062,8 +1941,10 @@ export function publicState(state, viewerId) {
     winner: state.winner,
     scenario: state.scenario,
     scenarioInfo: { name: scenario.name, description: scenario.description },
+    battleArmyMode: state.battleArmyMode || null,
     waveNumber: state.waveNumber || 0,
     map: state.map,
+    roads: filterRoadsForViewer(state, viewerId, explored),
     players: state.players,
     units: filteredUnits,
     buildings: filteredBuildings,
@@ -1074,12 +1955,30 @@ export function publicState(state, viewerId) {
     log: state.log.slice(-10),
     you: viewerId,
     vsAi: Boolean(state.vsAi),
+    peace: {
+      active: isPeacePeriod(state),
+      limit: peaceTurnLimit(state),
+      used: {
+        p1: playerPeaceTurnsUsed(state, 'p1'),
+        p2: playerPeaceTurnsUsed(state, 'p2'),
+      },
+      myRemaining: playerPeaceTurnsRemaining(state, viewerId),
+      opponentRemaining: playerPeaceTurnsRemaining(
+        state,
+        viewerId === 'p1' ? 'p2' : 'p1',
+      ),
+      waitingForOpponent: isWaitingForPeaceOpponent(state, viewerId),
+      borderX: peaceBorderX(state),
+    },
+    gameSettings: state.gameSettings,
+    settingsSummary: gameSettingsSummary(state.gameSettings),
+    canAct: isActivePlayer(state, viewerId),
     population: {
       current: countPopulation(state, viewerId),
       max: maxPopulation(state, viewerId),
     },
     legal:
-      viewerId === state.currentPlayer && !state.winner
+      isActivePlayer(state, viewerId) && !state.winner
         ? {
             moves: Object.fromEntries(
               state.units
@@ -1090,6 +1989,11 @@ export function publicState(state, viewerId) {
               state.units
                 .filter((u) => u.owner === viewerId && u.hp > 0)
                 .map((u) => [u.id, getLegalAttacks(state, u.id)]),
+            ),
+            defend: Object.fromEntries(
+              state.units
+                .filter((u) => u.owner === viewerId && u.hp > 0)
+                .map((u) => [u.id, getLegalDefend(state, u.id)]),
             ),
             repairs: Object.fromEntries(
               state.units
@@ -1130,10 +2034,38 @@ export function publicState(state, viewerId) {
                 .filter(
                   (b) =>
                     b.owner === viewerId &&
-                    b.type === BUILDING_TYPES.TOWN_CENTER &&
+                    isRecruitBuilding(b.type) &&
                     b.hp > 0,
                 )
                 .map((b) => [b.id, getLegalRallyTargets(state, viewerId)]),
+            ),
+            recruitSquads: Object.fromEntries(
+              state.buildings
+                .filter(
+                  (b) =>
+                    b.owner === viewerId &&
+                    b.type === BUILDING_TYPES.BARRACKS &&
+                    b.hp > 0,
+                )
+                .map((b) => [
+                  b.id,
+                  getLegalRecruitSquads(state, b.id, viewerId, {
+                    recruitAllowed,
+                    getRecruitCost,
+                    countPopulation,
+                    maxPopulation,
+                  }),
+                ]),
+            ),
+            moveOrderTargets: Object.fromEntries(
+              state.units
+                .filter((u) => u.owner === viewerId && u.hp > 0)
+                .map((u) => [u.id, getLegalMoveOrderTargets(state, u.id)]),
+            ),
+            cancelMarch: Object.fromEntries(
+              state.units
+                .filter((u) => u.owner === viewerId && u.hp > 0)
+                .map((u) => [u.id, canCancelMarch(state, u.id) ? [{ unitId: u.id }] : []]),
             ),
             cancelRallyMarch: Object.fromEntries(
               state.units
@@ -1145,7 +2077,7 @@ export function publicState(state, viewerId) {
                 .filter(
                   (b) =>
                     b.owner === viewerId &&
-                    b.type === BUILDING_TYPES.TOWN_CENTER &&
+                    UPGRADES_BY_BUILDING[b.type] &&
                     b.hp > 0,
                 )
                 .map((b) => [b.id, getLegalUpgrades(state, b.id, viewerId)]),
@@ -1159,6 +2091,30 @@ export function publicState(state, viewerId) {
                     b.hp > 0,
                 )
                 .map((b) => [b.id, getLegalFarmExpansions(state, b.id, viewerId)]),
+            ),
+            buildSites: Object.fromEntries(
+              state.units
+                .filter(
+                  (u) =>
+                    u.owner === viewerId && u.hp > 0 && u.type === UNIT_TYPES.PEASANT,
+                )
+                .map((u) => [
+                  u.id,
+                  Object.fromEntries(
+                    Object.keys(BUILD_COSTS).map((type) => [
+                      type,
+                      getLegalBuildSites(state, u.id, type),
+                    ]),
+                  ),
+                ]),
+            ),
+            roadSites: Object.fromEntries(
+              state.units
+                .filter(
+                  (u) =>
+                    u.owner === viewerId && u.hp > 0 && u.type === UNIT_TYPES.PEASANT,
+                )
+                .map((u) => [u.id, getLegalRoadSites(state, u.id)]),
             ),
           }
         : null,
